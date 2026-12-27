@@ -52,7 +52,9 @@ class Pluralizer
             return $value;
         }
 
-        $plural = static::inflector()->pluralize($value);
+        $plural = static::usesDefaultInflector()
+            ? EnglishInflector::pluralize($value)
+            : static::inflector()->pluralize($value);
 
         return static::matchCase($plural, $value);
     }
@@ -65,7 +67,9 @@ class Pluralizer
      */
     public static function singular($value)
     {
-        $singular = static::inflector()->singularize($value);
+        $singular = static::usesDefaultInflector()
+            ? EnglishInflector::singularize($value)
+            : static::inflector()->singularize($value);
 
         return static::matchCase($singular, $value);
     }
@@ -99,6 +103,18 @@ class Pluralizer
         }
 
         return $value;
+    }
+
+    /**
+     * Determine if the default English rules may be used without building an inflector.
+     *
+     * @return bool
+     */
+    protected static function usesDefaultInflector()
+    {
+        return static::class === self::class
+            && static::$inflector === null
+            && static::$language === 'english';
     }
 
     /**
