@@ -50,7 +50,7 @@ class ContextServiceProvider extends ServiceProvider
             ];
         });
 
-        $this->app['events']->listen(function (JobProcessing $event): void {
+        $this->app['events']->listen(JobProcessing::class, function (JobProcessing $event): void {
             /** @phpstan-ignore staticMethod.notFound */
             Context::hydrate($event->job->payload()['illuminate:log:context'] ?? null);
         });

@@ -25,7 +25,9 @@ class ViewServiceProvider extends ServiceProvider
         $this->registerEngineResolver();
 
         $this->app->terminating(static function (): void {
-            Component::flushCache();
+            if (class_exists(Component::class, false)) {
+                Component::flushCache();
+            }
         });
     }
 

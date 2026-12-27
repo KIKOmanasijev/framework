@@ -3,6 +3,7 @@
 namespace Illuminate\Support;
 
 use Closure;
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Routing\UrlRoutable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\Support\Responsable;
@@ -77,7 +78,7 @@ class Uri implements Htmlable, JsonSerializable, Responsable, Stringable
      */
     public static function to(string $path): static
     {
-        return new static(call_user_func(static::$urlGeneratorResolver)->to($path));
+        return new static(static::urlGenerator()->to($path));
     }
 
     /**
@@ -91,7 +92,7 @@ class Uri implements Htmlable, JsonSerializable, Responsable, Stringable
      */
     public static function route($name, $parameters = [], $absolute = true): static
     {
-        return new static(call_user_func(static::$urlGeneratorResolver)->route($name, $parameters, $absolute));
+        return new static(static::urlGenerator()->route($name, $parameters, $absolute));
     }
 
     /**
@@ -106,7 +107,7 @@ class Uri implements Htmlable, JsonSerializable, Responsable, Stringable
      */
     public static function signedRoute($name, $parameters = [], $expiration = null, $absolute = true): static
     {
-        return new static(call_user_func(static::$urlGeneratorResolver)->signedRoute($name, $parameters, $expiration, $absolute));
+        return new static(static::urlGenerator()->signedRoute($name, $parameters, $expiration, $absolute));
     }
 
     /**
@@ -133,7 +134,7 @@ class Uri implements Htmlable, JsonSerializable, Responsable, Stringable
      */
     public static function action($action, $parameters = [], $absolute = true): static
     {
-        return new static(call_user_func(static::$urlGeneratorResolver)->action($action, $parameters, $absolute));
+        return new static(static::urlGenerator()->action($action, $parameters, $absolute));
     }
 
     /**
@@ -469,6 +470,18 @@ class Uri implements Htmlable, JsonSerializable, Responsable, Stringable
         dump($this->value(), ...$args);
 
         return $this;
+    }
+
+    /**
+     * Get the URL generator used to create URIs to paths, routes, and actions.
+     *
+     * @return \Illuminate\Contracts\Routing\UrlGenerator
+     */
+    protected static function urlGenerator()
+    {
+        return static::$urlGeneratorResolver !== null
+            ? call_user_func(static::$urlGeneratorResolver)
+            : Container::getInstance()->make('url');
     }
 
     /**
