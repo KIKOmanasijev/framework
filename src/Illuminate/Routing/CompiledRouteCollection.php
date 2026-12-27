@@ -129,16 +129,18 @@ class CompiledRouteCollection extends AbstractRouteCollection
      */
     public function match(Request $request)
     {
-        $matcher = new CompiledUrlMatcher(
-            $this->compiled, (new RequestContext)->fromRequest(
-                $trimmedRequest = $this->requestWithoutTrailingSlash($request)
-            )
-        );
+        $path = $this->pathWithoutTrailingSlash($request);
+
+        // The host and scheme get validated when they are read. The other details of the
+        // context are only of use when generating URLs, which this matcher won't do.
+        $matcher = new CompiledUrlMatcher($this->compiled, new RequestContext(
+            method: $request->getMethod(), host: $request->getHost(), scheme: $request->getScheme(),
+        ));
 
         $route = null;
 
         try {
-            if ($result = $matcher->matchRequest($trimmedRequest)) {
+            if ($result = $matcher->match($path)) {
                 $route = $this->getByName($result['_route']);
             }
         } catch (ResourceNotFoundException|MethodNotAllowedException $e) {
@@ -164,6 +166,26 @@ class CompiledRouteCollection extends AbstractRouteCollection
         }
 
         return $this->handleMatchedRoute($request, $route);
+    }
+
+    /**
+     * Get the path of the given request without any trailing slash.
+     *
+     * @return string
+     */
+    protected function pathWithoutTrailingSlash(Request $request)
+    {
+        // The request remembers its path. We can use that one as long as the request URI is
+        // still the one it was derived from and there is no trailing slash to remove.
+        if ($request->getRequestUri() === $request->server->get('REQUEST_URI')) {
+            $path = $request->getPathInfo();
+
+            if ($path === '/' || ! str_ends_with($path, '/')) {
+                return $path;
+            }
+        }
+
+        return $this->requestWithoutTrailingSlash($request)->getPathInfo();
     }
 
     /**

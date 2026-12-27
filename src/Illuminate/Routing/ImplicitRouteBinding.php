@@ -25,7 +25,9 @@ class ImplicitRouteBinding
      */
     public static function resolveForRoute($container, $route)
     {
-        $parameters = $route->parameters();
+        if (($parameters = $route->parameters()) === []) {
+            return;
+        }
 
         $route = static::resolveBackedEnumsForRoute($route, $parameters);
 

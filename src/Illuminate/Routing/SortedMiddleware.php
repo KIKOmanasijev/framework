@@ -36,12 +36,15 @@ class SortedMiddleware extends Collection
     {
         $lastIndex = 0;
 
+        $priorities = array_flip(array_reverse($priorityMap, true));
+
         foreach ($middlewares as $index => $middleware) {
             if (! is_string($middleware)) {
                 continue;
             }
 
-            $priorityIndex = $this->priorityMapIndex($priorityMap, $middleware);
+            // Middleware are usually listed by their own name, which we can look up directly.
+            $priorityIndex = $priorities[$middleware] ?? $this->priorityMapIndex($priorityMap, $middleware);
 
             if (! is_null($priorityIndex)) {
                 // This middleware is in the priority map. If we have encountered another middleware
