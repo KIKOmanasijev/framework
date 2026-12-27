@@ -851,7 +851,12 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
 
         $model->setTable($this->getTable());
 
-        $model->mergeCasts($this->casts);
+        if ($model->casts === $this->casts) {
+            // Assigning the equal array lets all instances share a single copy in memory...
+            $model->casts = $this->casts;
+        } else {
+            $model->mergeCasts($this->casts);
+        }
 
         $model->fill((array) $attributes);
 

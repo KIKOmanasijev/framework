@@ -116,6 +116,19 @@ trait HasAttributes
     protected $attributeCastCache = [];
 
     /**
+     * The casts that only depend on the value and never on the model.
+     */
+    private const NATIVE_CASTS = [
+        'array' => 'json',
+        'bool' => 'bool',
+        'boolean' => 'bool',
+        'int' => 'int',
+        'integer' => 'int',
+        'json' => 'json',
+        'string' => 'string',
+    ];
+
+    /**
      * The built-in, primitive cast types supported by Eloquent.
      *
      * @var string[]
@@ -214,11 +227,11 @@ trait HasAttributes
     protected static $setAttributeMutatorCache = [];
 
     /**
-     * Each model's casts merged with its primary key cast, and what they were built from.
+     * The last casts of each model class merged with the primary key cast, and what they were built from.
      *
-     * @var WeakMap<self, array{0: array, 1: string, 2: string, 3: array}>|null
+     * @var array<class-string<self>, array{0: array, 1: string, 2: string, 3: array}>
      */
-    protected static $mergedCastsCache;
+    protected static $mergedCastsCache = [];
 
     /**
      * The cache of the converted cast types.
@@ -354,7 +367,7 @@ trait HasAttributes
      */
     protected function addCastAttributesToArray(array $attributes, array $mutatedAttributes)
     {
-        $canSerialize = null;
+        $canSerialize = $castsNatively = null;
 
         foreach ($this->getCasts() as $key => $value) {
             if (! array_key_exists($key, $attributes) ||
@@ -366,6 +379,22 @@ trait HasAttributes
                 ($date = $this->serializeStoredDate($attributes[$key])) !== null &&
                 $canSerialize ??= $this->canSerializeStoredDates()) {
                 $attributes[$key] = $date;
+
+                continue;
+            }
+
+            if (isset(self::NATIVE_CASTS[$value]) && ($castsNatively ??= $this->usesDefaultCasting())) {
+                $attributes[$key] = match ($attributes[$key] === null ? null : self::NATIVE_CASTS[$value]) {
+                    null => null,
+                    'int' => (int) $attributes[$key],
+                    'bool' => (bool) $attributes[$key],
+                    'string' => (string) $attributes[$key],
+                    'json' => $this->fromJson($attributes[$key]),
+                };
+
+                if ($attributes[$key] instanceof Arrayable) {
+                    $attributes[$key] = $attributes[$key]->toArray();
+                }
 
                 continue;
             }
@@ -1729,6 +1758,21 @@ trait HasAttributes
     }
 
     /**
+     * Determine if the model casts its attributes without any customization.
+     *
+     * @return bool
+     */
+    protected function usesDefaultCasting()
+    {
+        static $default = [];
+
+        return $default[static::class] ??= array_all(
+            ['castAttribute', 'getCastType'],
+            fn ($method) => (new ReflectionMethod($this, $method))->class === EloquentModel::class,
+        );
+    }
+
+    /**
      * Determine if stored UTC dates may be serialized without creating date objects.
      *
      * @return bool
@@ -1865,7 +1909,7 @@ trait HasAttributes
             return [$keyName => $keyType];
         }
 
-        $cached = (static::$mergedCastsCache ??= new WeakMap)[$this] ?? null;
+        $cached = static::$mergedCastsCache[static::class] ?? null;
 
         if ($cached !== null && $cached[0] === $this->casts && $cached[1] === $keyName && $cached[2] === $keyType) {
             return $cached[3];
@@ -1873,7 +1917,7 @@ trait HasAttributes
 
         $casts = array_merge([$keyName => $keyType], $this->casts);
 
-        static::$mergedCastsCache[$this] = [$this->casts, $keyName, $keyType, $casts];
+        static::$mergedCastsCache[static::class] = [$this->casts, $keyName, $keyType, $casts];
 
         return $casts;
     }
