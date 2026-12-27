@@ -178,7 +178,10 @@ class RoutingServiceProvider extends ServiceProvider
     protected function registerResponseFactory()
     {
         $this->app->singleton(ResponseFactoryContract::class, function ($app): ResponseFactory {
-            return new ResponseFactory($app[ViewFactoryContract::class], $app['redirect']);
+            return new ResponseFactory(
+                fn () => $app[ViewFactoryContract::class],
+                fn () => $app['redirect'],
+            );
         });
     }
 

@@ -41,12 +41,53 @@ class ResponseFactory implements FactoryContract
     protected $redirector;
 
     /**
+     * The deferred dependency resolvers.
+     *
+     * @var array<string, \Closure>
+     */
+    protected $resolvers = [];
+
+    /**
      * Create a new response factory instance.
      */
-    public function __construct(ViewFactory $view, Redirector $redirector)
+    public function __construct(ViewFactory|Closure $view, Redirector|Closure $redirector)
     {
-        $this->view = $view;
-        $this->redirector = $redirector;
+        foreach (['view' => $view, 'redirector' => $redirector] as $name => $value) {
+            if ($value instanceof Closure) {
+                unset($this->{$name});
+                $this->resolvers[$name] = $value;
+            } else {
+                $this->{$name} = $value;
+            }
+        }
+    }
+
+    /**
+     * Resolve a deferred dependency the first time it is used.
+     *
+     * @param  string  $name
+     * @return mixed
+     */
+    public function __get($name)
+    {
+        if (! isset($this->resolvers[$name])) {
+            trigger_error('Undefined property: '.static::class.'::$'.$name, E_USER_WARNING);
+
+            return null;
+        }
+
+        return $this->{$name} = ($this->resolvers[$name])();
+    }
+
+    /**
+     * Determine if a deferred dependency exists.
+     *
+     * @param  string  $name
+     * @return bool
+     */
+    public function __isset($name)
+    {
+        return isset($this->resolvers[$name]);
     }
 
     /**
