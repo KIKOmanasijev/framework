@@ -161,7 +161,7 @@ class LoadConfiguration
             return [];
         }
 
-        foreach (Finder::create()->files()->name('*.php')->in($configPath) as $file) {
+        foreach ($this->phpFilesIn($configPath) as $file) {
             $directory = $this->getNestedDirectory($file, $configPath);
 
             $files[$directory.basename($file->getRealPath(), '.php')] = $file->getRealPath();
@@ -198,11 +198,34 @@ class LoadConfiguration
     {
         $config = [];
 
-        foreach (Finder::create()->files()->name('*.php')->in(__DIR__.'/../../../../config') as $file) {
-            $config[basename($file->getRealPath(), '.php')] = require $file->getRealPath();
+        foreach ($this->phpFilesIn(__DIR__.'/../../../../config') as $file) {
+            $config[$file->getBasename('.php')] = require $file->getPathname();
         }
 
         return $config;
+    }
+
+    /**
+     * Get the visible PHP files in the directory, without following linked directories.
+     *
+     * @param  string  $path
+     * @return iterable<int, \SplFileInfo>
+     */
+    protected function phpFilesIn($path)
+    {
+        foreach (scandir($path) as $entry) {
+            if ($entry[0] === '.' || in_array($entry, ['_svn', 'CVS', '_darcs', 'RCS'], true)) {
+                continue;
+            }
+
+            $entry = $path.DIRECTORY_SEPARATOR.$entry;
+
+            if (str_ends_with($entry, '.php') && is_file($entry)) {
+                yield new SplFileInfo($entry);
+            } elseif (is_dir($entry) && ! is_link($entry)) {
+                yield from $this->phpFilesIn($entry);
+            }
+        }
     }
 
     /**

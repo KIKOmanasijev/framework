@@ -72,4 +72,35 @@ final class LoadConfigurationTest extends TestCase
             ]))->map(fn ($file) => $file->getBaseName('.php'))->unique()->values()->toArray()
         );
     }
+
+    public function testNestedFilesAreLoadedWhileHiddenAndLinkedOnesAreHandledLikeTheFinderDoes(): void
+    {
+        $files = new Filesystem;
+        $path = sys_get_temp_dir().'/laravel-config-'.bin2hex(random_bytes(6));
+
+        try {
+            foreach (['app.php', 'nested/deep/one.php', 'CVS/ignored.php', '.hidden/ignored.php', '.ignored.php', 'notes.txt'] as $file) {
+                $files->ensureDirectoryExists(dirname($path.'/config/'.$file));
+                $files->put($path.'/config/'.$file, '<?php return ["file" => "'.$file.'"];');
+            }
+
+            $files->ensureDirectoryExists($path.'/linked');
+            $files->put($path.'/linked/two.php', '<?php return ["file" => "two"];');
+            symlink($path.'/linked', $path.'/config/linked');
+            symlink($path.'/linked/two.php', $path.'/config/two.php');
+
+            $app = new Application($path);
+            $app->dontMergeFrameworkConfiguration();
+            (new LoadConfiguration)->bootstrap($app);
+
+            $this->assertSame('app.php', $app['config']['app.file']);
+            $this->assertSame('nested/deep/one.php', $app['config']['nested.deep.one.file']);
+            $this->assertSame('two', $app['config']['two.file']);
+            $this->assertNull($app['config']['linked']);
+            $this->assertNull($app['config']['CVS']);
+            $this->assertEqualsCanonicalizing(['app', 'nested', 'two'], array_keys($app['config']->all()));
+        } finally {
+            $files->deleteDirectory($path);
+        }
+    }
 }
