@@ -27,7 +27,14 @@ class InvokeDeferredCallbacks
      */
     public function terminate(Request $request, Response $response)
     {
-        Container::getInstance()
+        $container = Container::getInstance();
+
+        // If the collection was never resolved, nothing has been deferred either.
+        if (! $container->resolved(DeferredCallbackCollection::class)) {
+            return;
+        }
+
+        $container
             ->make(DeferredCallbackCollection::class)
             ->invokeWhen(fn ($callback): bool => $response->getStatusCode() < 400 || $callback->always);
     }

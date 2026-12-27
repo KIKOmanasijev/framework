@@ -582,6 +582,11 @@ class Str
                 return true;
             }
 
+            // Without any wildcards, only the exact match that we ruled out would do.
+            if (! $ignoreCase && ! str_contains($pattern, '*')) {
+                continue;
+            }
+
             $pattern = preg_quote($pattern, '#');
 
             // Asterisks are translated into zero-or-more regular expression wildcards

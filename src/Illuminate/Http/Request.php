@@ -550,7 +550,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     {
         $newRequest = new static(
             $request->query->all(), $request->request->all(), $request->attributes->all(),
-            $request->cookies->all(), (new static)->filterFiles($request->files->all()) ?? [], $request->server->all()
+            $request->cookies->all(), ($files = $request->files->all()) === [] ? [] : (new static)->filterFiles($files) ?? [], $request->server->all()
         );
 
         $newRequest->headers->replace($request->headers->all());
