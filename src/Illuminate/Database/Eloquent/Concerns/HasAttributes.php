@@ -27,12 +27,14 @@ use Illuminate\Database\Eloquent\Casts\Json;
 use Illuminate\Database\Eloquent\InvalidCastException;
 use Illuminate\Database\Eloquent\JsonEncodingException;
 use Illuminate\Database\Eloquent\MissingAttributeException;
+use Illuminate\Database\Eloquent\Model as EloquentModel;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\LazyLoadingViolationException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Collection as BaseCollection;
+use Illuminate\Support\DateFactory;
 use Illuminate\Support\Exceptions\MathException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Date;
@@ -293,8 +295,17 @@ trait HasAttributes
      */
     protected function addDateAttributesToArray(array $attributes)
     {
+        $canSerialize = null;
+
         foreach ($this->getDates() as $key) {
             if (is_null($key) || ! isset($attributes[$key])) {
+                continue;
+            }
+
+            if (($date = $this->serializeStoredDate($attributes[$key])) !== null &&
+                $canSerialize ??= $this->canSerializeStoredDates()) {
+                $attributes[$key] = $date;
+
                 continue;
             }
 
@@ -343,9 +354,19 @@ trait HasAttributes
      */
     protected function addCastAttributesToArray(array $attributes, array $mutatedAttributes)
     {
+        $canSerialize = null;
+
         foreach ($this->getCasts() as $key => $value) {
             if (! array_key_exists($key, $attributes) ||
                 in_array($key, $mutatedAttributes)) {
+                continue;
+            }
+
+            if (($value === 'datetime' || $value === 'immutable_datetime') &&
+                ($date = $this->serializeStoredDate($attributes[$key])) !== null &&
+                $canSerialize ??= $this->canSerializeStoredDates()) {
+                $attributes[$key] = $date;
+
                 continue;
             }
 
@@ -1705,6 +1726,73 @@ trait HasAttributes
         return $date instanceof DateTimeImmutable ?
             CarbonImmutable::instance($date)->toJSON() :
             Carbon::instance($date)->toJSON();
+    }
+
+    /**
+     * Determine if stored UTC dates may be serialized without creating date objects.
+     *
+     * @return bool
+     */
+    protected function canSerializeStoredDates()
+    {
+        static $default = [];
+
+        $default[static::class] ??= array_all(
+            ['asDateTime', 'serializeDate', 'castAttribute', 'isStandardDateFormat', 'getDateFormat'],
+            fn ($method) => (new ReflectionMethod($this, $method))->class === EloquentModel::class,
+        );
+
+        return $default[static::class]
+            && date_default_timezone_get() === 'UTC'
+            && DateFactory::usesDefault()
+            && Date::getFacadeRoot()::class === DateFactory::class
+            && $this->storesStandardDates();
+    }
+
+    /**
+     * Determine if the model's connection stores dates in the "Y-m-d H:i:s" format.
+     *
+     * @return bool
+     */
+    protected function storesStandardDates()
+    {
+        if ($this->dateFormat || ! static::$resolver) {
+            return $this->getDateFormat() === 'Y-m-d H:i:s';
+        }
+
+        static $formats = new WeakMap;
+
+        $cached = $formats[static::$resolver] ?? [];
+
+        if (! isset($cached[$name = $this->getConnectionName() ?? ''])) {
+            $cached[$name] = $this->getDateFormat() === 'Y-m-d H:i:s';
+
+            $formats[static::$resolver] = $cached;
+        }
+
+        return $cached[$name];
+    }
+
+    /**
+     * Convert a stored "Y-m-d H:i:s" UTC date to its JSON representation.
+     *
+     * @param  mixed  $value
+     * @return string|null
+     */
+    protected function serializeStoredDate($value)
+    {
+        if (! is_string($value) ||
+            ! preg_match('/\A(?!0000)\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\z/', $value)) {
+            return null;
+        }
+
+        // Only the last days of a month can be missing from it...
+        if ($value[8] >= '2' && $value[8].$value[9] > '28' &&
+            ! checkdate((int) substr($value, 5, 2), (int) substr($value, 8, 2), (int) substr($value, 0, 4))) {
+            return null;
+        }
+
+        return substr($value, 0, 10).'T'.substr($value, 11).'.000000Z';
     }
 
     /**
