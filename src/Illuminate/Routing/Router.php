@@ -145,6 +145,13 @@ class Router implements BindingRegistrar, RegistrarContract
     public static $verbs = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'QUERY'];
 
     /**
+     * The most recently gathered route middleware along with what it was gathered from.
+     *
+     * @var array{array, array}|null
+     */
+    protected $lastGatheredMiddleware;
+
+    /**
      * Create a new Router instance.
      */
     public function __construct(Dispatcher $events, ?Container $container = null)
@@ -830,7 +837,23 @@ class Router implements BindingRegistrar, RegistrarContract
      */
     public function gatherRouteMiddleware(Route $route)
     {
-        return $this->resolveMiddleware($route->gatherMiddleware(), $route->excludedMiddleware());
+        // Child classes may resolve the middleware from more than what we compare below.
+        if (static::class !== self::class) {
+            return $this->resolveMiddleware($route->gatherMiddleware(), $route->excludedMiddleware());
+        }
+
+        $arguments = [
+            $route->gatherMiddleware(), $route->excludedMiddleware(),
+            $this->middleware, $this->middlewareGroups, $this->middlewarePriority,
+        ];
+
+        // The middleware of a route is gathered to run it and again to terminate it. The
+        // outcome only depends on these arrays, so we may keep it while they're equal.
+        if ($this->lastGatheredMiddleware === null || $this->lastGatheredMiddleware[0] !== $arguments) {
+            $this->lastGatheredMiddleware = [$arguments, $this->resolveMiddleware($arguments[0], $arguments[1])];
+        }
+
+        return $this->lastGatheredMiddleware[1];
     }
 
     /**
@@ -841,10 +864,10 @@ class Router implements BindingRegistrar, RegistrarContract
     public function resolveMiddleware(array $middleware, array $excluded = [])
     {
         $excluded = $this->resolveMiddlewareNames($excluded);
-        $middleware = new Collection($this->resolveMiddlewareNames($middleware));
+        $middleware = $this->resolveMiddlewareNames($middleware);
 
         if ($excluded !== []) {
-            $middleware = $middleware->reject(function ($name) use ($excluded) {
+            $middleware = (new Collection($middleware))->reject(function ($name) use ($excluded) {
                 if ($name instanceof Closure) {
                     return false;
                 }
@@ -862,10 +885,13 @@ class Router implements BindingRegistrar, RegistrarContract
                 return array_any($excluded,
                     fn ($exclude): bool => class_exists($exclude) && $reflection->isSubclassOf($exclude)
                 );
-            })->values();
+            })->values()->all();
         }
 
-        return $this->sortMiddleware($middleware);
+        // There is nothing to put in order when we have a single middleware at most.
+        return ! isset($middleware[1]) && static::class === self::class
+            ? $middleware
+            : $this->sortMiddleware(new Collection($middleware));
     }
 
     /**

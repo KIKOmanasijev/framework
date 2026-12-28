@@ -28,6 +28,7 @@ use LogicException;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionException;
+use ReflectionMethod;
 use Symfony\Component\Routing\Route as SymfonyRoute;
 
 use function array_key_exists;
@@ -392,10 +393,21 @@ class Route
      */
     public function bind(Request $request)
     {
-        $this->compileRoute();
+        // A URI without any placeholders has no parameters to match besides the defaults,
+        // so there is no need to compile the route to a regular expression for those.
+        if (! isset($this->action['domain']) && ! str_contains($this->uri, '{')) {
+            $this->parameters = $this->defaults;
 
-        $this->parameters = (new RouteParameterBinder($this))
-            ->parameters($request);
+            // Without the property, "__get" compiles the route if anyone asks for it...
+            if (! isset($this->compiled)) {
+                unset($this->compiled);
+            }
+        } else {
+            $this->compileRoute();
+
+            $this->parameters = (new RouteParameterBinder($this))
+                ->parameters($request);
+        }
 
         $this->originalParameters = $this->parameters;
 
@@ -1184,25 +1196,13 @@ class Route
             return [];
         }
 
-        $attributes = new Collection;
+        $attributes = static::controllerAttributes($reflectionClass, $reflectionMethod, MiddlewareAttribute::class);
 
-        $current = $reflectionClass;
-
-        while ($current) {
-            $classAttributes = array_reverse($current->getAttributes(
-                MiddlewareAttribute::class, ReflectionAttribute::IS_INSTANCEOF
-            ));
-
-            foreach ($classAttributes as $attribute) {
-                $attributes->prepend($attribute);
-            }
-
-            $current = $current->getParentClass();
+        if ($attributes === []) {
+            return [];
         }
 
-        return $attributes->merge(
-            $reflectionMethod->getAttributes(MiddlewareAttribute::class, ReflectionAttribute::IS_INSTANCEOF)
-        )->map(function (ReflectionAttribute $attribute) use ($method) {
+        return (new Collection($attributes))->map(function (ReflectionAttribute $attribute) use ($method) {
             $instance = $attribute->newInstance();
 
             return static::methodExcludedByOptions(
@@ -1234,6 +1234,29 @@ class Route
     }
 
     /**
+     * Get the attributes of the given type from the controller, its parents, and its method.
+     *
+     * @param  class-string  $attribute
+     * @return list<ReflectionAttribute<object>>
+     */
+    protected static function controllerAttributes(ReflectionClass $class, ReflectionMethod $method, string $attribute): array
+    {
+        $attributes = $method->getAttributes() === []
+            ? []
+            : $method->getAttributes($attribute, ReflectionAttribute::IS_INSTANCEOF);
+
+        do {
+            if ($class->getAttributes() !== []) {
+                $attributes = array_merge(
+                    $class->getAttributes($attribute, ReflectionAttribute::IS_INSTANCEOF), $attributes
+                );
+            }
+        } while ($class = $class->getParentClass());
+
+        return $attributes;
+    }
+
+    /**
      * Get the attribute provided excluded controller middleware for the given class and method.
      */
     protected function attributeProvidedControllerMiddlewareExclusions(string $class, string $method): array
@@ -1245,29 +1268,13 @@ class Route
             return [];
         }
 
-        $attributes = new Collection;
+        $attributes = static::controllerAttributes($reflectionClass, $reflectionMethod, WithoutMiddleware::class);
 
-        $current = $reflectionClass;
-
-        while ($current) {
-            $classAttributes = array_reverse($current->getAttributes(
-                WithoutMiddleware::class, ReflectionAttribute::IS_INSTANCEOF
-            ));
-
-            foreach ($classAttributes as $attribute) {
-                $attributes->prepend($attribute);
-            }
-
-            $current = $current->getParentClass();
-        }
-
-        $methodAttributes = $reflectionMethod->getAttributes(WithoutMiddleware::class, ReflectionAttribute::IS_INSTANCEOF);
-
-        if (! $methodAttributes && $attributes->isEmpty()) {
+        if ($attributes === []) {
             return [];
         }
 
-        return $attributes->merge($methodAttributes)->map(function (ReflectionAttribute $attribute) use ($method) {
+        return (new Collection($attributes))->map(function (ReflectionAttribute $attribute) use ($method) {
             $instance = $attribute->newInstance();
 
             return static::methodExcludedByOptions(
@@ -1571,6 +1578,23 @@ class Route
      */
     public function __get($key)
     {
+        if ($key === 'compiled') {
+            $this->compiled = null;
+
+            return $this->compileRoute();
+        }
+
         return $this->parameter($key);
+    }
+
+    /**
+     * Determine if the compiled version of the route is available.
+     *
+     * @param  string  $key
+     * @return bool
+     */
+    public function __isset($key)
+    {
+        return $key === 'compiled';
     }
 }
