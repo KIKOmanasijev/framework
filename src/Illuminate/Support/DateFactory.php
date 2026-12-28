@@ -136,6 +136,16 @@ class DateFactory
     protected static $factory;
 
     /**
+     * Determine if dates are created with the default class.
+     *
+     * @return bool
+     */
+    public static function usesDefault()
+    {
+        return static::$dateClass === null && static::$callable === null && static::$factory === null;
+    }
+
+    /**
      * Use the given handler when generating dates (class name, callable, or factory).
      *
      * @param  mixed  $handler
