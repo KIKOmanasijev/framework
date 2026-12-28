@@ -11,6 +11,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
+use Illuminate\Support\UndefinedValue;
 use Illuminate\Validation\Rules\ArrayRule;
 use Illuminate\Validation\Rules\Date;
 use Illuminate\Validation\Rules\Exists;
@@ -19,6 +20,7 @@ use Illuminate\Validation\Rules\StringRule;
 use Illuminate\Validation\Rules\Unique;
 
 use function array_slice;
+use function count;
 use function in_array;
 use function is_array;
 use function is_object;
@@ -165,13 +167,46 @@ class ValidationRuleParser
      */
     protected function explodeWildcardRules($results, $attribute, $rules)
     {
+        $rules = (array) $rules;
+
+        if (! $this->containsCompilableRule($rules) &&
+            ! is_null($keys = $this->expandWildcardKeys($attribute))) {
+            if ($keys === []) {
+                return $results;
+            }
+
+            $prepared = [];
+
+            foreach ($rules as $index => $rule) {
+                if (! $this->containsStatefulRule($rule)) {
+                    $prepared[$index] = head($this->explodeRules([$rule]));
+                }
+            }
+
+            foreach ($keys as $key) {
+                foreach ($rules as $index => $rule) {
+                    $this->implicitAttributes[$attribute][] = $key;
+
+                    if (isset($prepared[$index])) {
+                        $results[$key] = isset($results[$key])
+                            ? array_merge($this->explodeExplicitRule($results[$key], $key), $prepared[$index])
+                            : $prepared[$index];
+                    } else {
+                        $this->mergeRulesForAttributeInto($results, $key, $rule);
+                    }
+                }
+            }
+
+            return $results;
+        }
+
         $pattern = str_replace('\*', '[^\.]*', preg_quote($attribute, '/'));
 
         $data = ValidationData::initializeAndGatherData($attribute, $this->data);
 
         foreach ($data as $key => $value) {
             if (Str::startsWith($key, $attribute) || (bool) preg_match('/^'.$pattern.'\z/', $key)) {
-                foreach ((array) $rules as $rule) {
+                foreach ($rules as $rule) {
                     if ($rule instanceof CompilableRules) {
                         $context = Arr::get($this->data, Str::beforeLast($key, '.'));
 
@@ -198,6 +233,168 @@ class ValidationRuleParser
         }
 
         return $results;
+    }
+
+    /**
+     * Determine if the given rules contain a compilable rule.
+     *
+     * @param  array  $rules
+     * @return bool
+     */
+    private function containsCompilableRule(array $rules): bool
+    {
+        foreach ($rules as $rule) {
+            if ($rule instanceof CompilableRules) {
+                return true;
+            }
+
+            if (is_array($rule)) {
+                foreach ($rule as $inner) {
+                    if ($inner instanceof CompilableRules) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Determine if the given rule creates per-attribute stateful wrappers.
+     *
+     * @param  mixed  $rule
+     * @return bool
+     */
+    private function containsStatefulRule($rule): bool
+    {
+        if (is_array($rule)) {
+            foreach ($rule as $inner) {
+                if ($inner instanceof Closure || $inner instanceof InvokableRule || $inner instanceof ValidationRule) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return $rule instanceof Closure || $rule instanceof InvokableRule || $rule instanceof ValidationRule;
+    }
+
+    /**
+     * Directly expand a wildcard attribute into matching keys from the data.
+     *
+     * @param  string  $attribute
+     * @return array<int, int|string>|null
+     */
+    private function expandWildcardKeys(string $attribute): ?array
+    {
+        $segments = explode('.', $attribute);
+
+        foreach ($segments as $segment) {
+            if ($segment !== '*' && str_contains($segment, '*')) {
+                return null;
+            }
+        }
+
+        $explicitPath = ValidationData::getLeadingExplicitAttributePath($attribute);
+
+        if ($explicitPath !== null) {
+            $data = Arr::get($this->data, $explicitPath, new UndefinedValue);
+
+            if ($data instanceof UndefinedValue) {
+                return [];
+            }
+
+            $prefix = $explicitPath;
+            $startIndex = substr_count($explicitPath, '.') + 1;
+        } else {
+            $data = $this->data;
+            $prefix = null;
+            $startIndex = 0;
+        }
+
+        $keys = [];
+        $initializeMissing = ! str_ends_with($attribute, '*');
+
+        if (! $this->collectWildcardKeys($data, $segments, $startIndex, count($segments), $prefix, $initializeMissing, $keys)) {
+            return null;
+        }
+
+        return $keys;
+    }
+
+    /**
+     * Recursively collect matching attribute keys for the remaining wildcard segments.
+     *
+     * @param  mixed  $data
+     * @param  array<int, string>  $segments
+     * @param  int  $index
+     * @param  int  $count
+     * @param  int|string|null  $prefix
+     * @param  bool  $initializeMissing
+     * @param  array<int, int|string>  $keys
+     * @return bool
+     */
+    private function collectWildcardKeys($data, array $segments, int $index, int $count, int|string|null $prefix, bool $initializeMissing, array &$keys): bool
+    {
+        if ($index === $count) {
+            $keys[] = $prefix;
+
+            return true;
+        }
+
+        $segment = $segments[$index];
+
+        if ($segment === '*') {
+            if (! is_array($data)) {
+                return ! is_object($data);
+            }
+
+            foreach ($data as $key => $value) {
+                if (is_string($key) && (str_contains($key, '.') || str_contains($key, '*'))) {
+                    return false;
+                }
+
+                $nextPrefix = $prefix === null ? $key : $prefix.'.'.$key;
+
+                if (! $this->collectWildcardKeys($value, $segments, $index + 1, $count, $nextPrefix, $initializeMissing, $keys)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        if (is_object($data)) {
+            return false;
+        }
+
+        if (is_array($data) && array_key_exists($segment, $data)) {
+            return $this->collectWildcardKeys(
+                $data[$segment],
+                $segments,
+                $index + 1,
+                $count,
+                $prefix.'.'.$segment,
+                $initializeMissing,
+                $keys
+            );
+        }
+
+        if (! $initializeMissing) {
+            return true;
+        }
+
+        for ($i = $index + 1; $i < $count; $i++) {
+            if ($segments[$i] === '*') {
+                return true;
+            }
+        }
+
+        $keys[] = $prefix.'.'.implode('.', array_slice($segments, $index));
+
+        return true;
     }
 
     /**

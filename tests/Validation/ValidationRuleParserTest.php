@@ -543,4 +543,47 @@ final class ValidationRuleParserTest extends TestCase
             ],
         ], $results->rules);
     }
+
+    public function testWildcardStringableRuleIsOnlyConvertedToStringOnce(): void
+    {
+        $rule = new class(['a', 'b', 'c']) extends \Illuminate\Validation\Rules\In
+        {
+            public int $conversions = 0;
+
+            public function __toString()
+            {
+                $this->conversions++;
+
+                return parent::__toString();
+            }
+        };
+
+        $data = ['items' => [['code' => 'a'], ['code' => 'b'], ['code' => 'c']]];
+
+        $results = (new ValidationRuleParser($data))->explode([
+            'items.*.code' => ['required', $rule],
+        ]);
+
+        $this->assertSame(1, $rule->conversions);
+        $this->assertSame([
+            'items.0.code' => ['required', 'in:"a","b","c"'],
+            'items.1.code' => ['required', 'in:"a","b","c"'],
+            'items.2.code' => ['required', 'in:"a","b","c"'],
+        ], $results->rules);
+    }
+
+    public function testWildcardStatefulRulesReceiveSeparateWrappersPerItem(): void
+    {
+        $data = ['items' => [['name' => 'a'], ['name' => 'b']]];
+
+        $results = (new ValidationRuleParser($data))->explode([
+            'items.*.name' => [
+                function ($attribute, $value, $fail): void {
+                    $fail("Failed {$attribute}");
+                },
+            ],
+        ]);
+
+        $this->assertNotSame($results->rules['items.0.name'][0], $results->rules['items.1.name'][0]);
+    }
 }
