@@ -69,6 +69,26 @@ final class DatabaseEloquentPlainAttributesTest extends TestCase
         $this->assertSame(['abigail', false, 'usr_5'], [$model->name, $model->locked, $model->id]);
     }
 
+    public function testMutatorsMayBeFoundInAnotherWay(): void
+    {
+        $model = new class(['label' => 'plain']) extends PlainAttributesStub
+        {
+            public function label()
+            {
+                return Attribute::get(fn ($value) => "got {$value}");
+            }
+
+            protected static function getAttributeMarkedMutatorMethods($class)
+            {
+                return ['label'];
+            }
+        };
+
+        $this->assertSame('plain', $model->label);
+        $this->assertSame(['label'], $model->getMutatedAttributes());
+        $this->assertSame('got plain', $model->label);
+    }
+
     public function testMutatorsMayBeTurnedOffByAnOverride(): void
     {
         $model = new class extends PlainAttributesMutatorStub

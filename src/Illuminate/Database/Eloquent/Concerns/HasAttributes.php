@@ -1923,7 +1923,8 @@ trait HasAttributes
     {
         $original = fn ($method) => (new ReflectionMethod($this, $method))->class === EloquentModel::class;
 
-        if (! array_all(['getCasts', 'getCreatedAtColumn', 'getDates', 'getKeyName', 'getUpdatedAtColumn', 'hasAttributeMutator', 'hasCast'], $original)) {
+        if (! array_all(['cacheMutatedAttributes', 'getAttributeMarkedMutatorMethods', 'getCasts', 'getCreatedAtColumn', 'getDates', 'getKeyName',
+            'getUpdatedAtColumn', 'hasAttributeMutator', 'hasCast'], $original)) {
             return [false, false];
         }
 
