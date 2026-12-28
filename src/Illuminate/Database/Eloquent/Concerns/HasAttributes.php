@@ -1790,31 +1790,7 @@ trait HasAttributes
             && date_default_timezone_get() === 'UTC'
             && DateFactory::usesDefault()
             && Date::getFacadeRoot()::class === DateFactory::class
-            && $this->storesStandardDates();
-    }
-
-    /**
-     * Determine if the model's connection stores dates in the "Y-m-d H:i:s" format.
-     *
-     * @return bool
-     */
-    protected function storesStandardDates()
-    {
-        if ($this->dateFormat || ! static::$resolver) {
-            return $this->getDateFormat() === 'Y-m-d H:i:s';
-        }
-
-        static $formats = new WeakMap;
-
-        $cached = $formats[static::$resolver] ?? [];
-
-        if (! isset($cached[$name = $this->getConnectionName() ?? ''])) {
-            $cached[$name] = $this->getDateFormat() === 'Y-m-d H:i:s';
-
-            $formats[static::$resolver] = $cached;
-        }
-
-        return $cached[$name];
+            && $this->getDateFormat() === 'Y-m-d H:i:s';
     }
 
     /**

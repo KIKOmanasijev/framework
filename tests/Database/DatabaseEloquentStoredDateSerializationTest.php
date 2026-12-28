@@ -7,6 +7,7 @@ use DateTimeInterface;
 use Illuminate\Container\Container;
 use Illuminate\Database\Capsule\Manager;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Facade;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -58,6 +59,25 @@ final class DatabaseEloquentStoredDateSerializationTest extends TestCase
             '1900-02-29 00:00:00', '2000-02-29 00:00:00', '0000-01-01 00:00:00', '0000-00-00 00:00:00', '0001-01-01 00:00:00',
             '9999-12-31 23:59:59', '2026-13-01 00:00:00', '2026-01-02', '2026-01-02 03:04:05.123456', 1767323045,
         ]);
+    }
+
+    public function testTheDateFormatOfTheConnectionMayChange(): void
+    {
+        $model = (new StoredDateModel)->newFromBuilder(['created_at' => '2026-01-02 03:04:05']);
+
+        $this->assertSame('2026-01-02T03:04:05.000000Z', $model->toArray()['created_at']);
+
+        $connection = $model->getConnection();
+
+        $connection->setQueryGrammar(new class($connection) extends SQLiteGrammar
+        {
+            public function getDateFormat()
+            {
+                return 'Y-d-m H:i:s';
+            }
+        });
+
+        $this->assertSame('2026-02-01T03:04:05.000000Z', $model->toArray()['created_at']);
     }
 
     public function testCustomizationsAreRespected(): void
