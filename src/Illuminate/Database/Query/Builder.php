@@ -4872,10 +4872,9 @@ class Builder implements BuilderContract
         }
 
         if (is_array($value)) {
-            $this->bindings[$type] = array_values(array_map(
-                $this->castBinding(...),
-                array_merge($this->bindings[$type], $value),
-            ));
+            foreach ($value as $binding) {
+                $this->bindings[$type][] = $this->castBinding($binding);
+            }
         } else {
             $this->bindings[$type][] = $this->castBinding($value);
         }

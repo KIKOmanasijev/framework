@@ -6469,6 +6469,30 @@ SQL;
         $this->assertEquals(['foo', 'bar', 'baz'], $builder->getBindings());
     }
 
+    public function testAddBindingWithArrayDoesNotCastExistingBindingsAgain()
+    {
+        $connection = $this->getConnection();
+
+        $builder = new class($connection, new Grammar($connection), new Processor) extends Builder
+        {
+            public int $casts = 0;
+
+            public function castBinding($value)
+            {
+                $this->casts++;
+
+                return parent::castBinding($value);
+            }
+        };
+
+        $builder->addBinding(['foo', 'bar']);
+        $builder->addBinding('baz');
+        $builder->addBinding(['boom' => 'qux']);
+
+        $this->assertSame(['foo', 'bar', 'baz', 'qux'], $builder->getRawBindings()['where']);
+        $this->assertSame(4, $builder->casts);
+    }
+
     public function testAddBindingWithArrayMergesBindingsInCorrectOrder()
     {
         $builder = $this->getBuilder();
