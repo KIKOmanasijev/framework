@@ -879,6 +879,36 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
     }
 
     /**
+     * Determine if the models of a query should be cloned from a single instance.
+     *
+     * The constructor and the trait initializers are only called for that instance and any
+     * objects they assign to the model are shared, unless "__clone" makes copies of them.
+     *
+     * @return bool
+     */
+    public function hydratesByCloning()
+    {
+        return false;
+    }
+
+    /**
+     * Clone the model for a row of the query that is being hydrated.
+     *
+     * @param  array<string, mixed>|\stdClass  $attributes
+     * @return static
+     */
+    public function cloneFromBuilder($attributes)
+    {
+        $model = clone $this;
+
+        $model->setRawAttributes((array) $attributes, true);
+
+        $model->fireModelEvent('retrieved', false);
+
+        return $model;
+    }
+
+    /**
      * Begin querying the model on a given connection.
      *
      * @param  \UnitEnum|string|null  $connection
