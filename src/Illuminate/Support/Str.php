@@ -1261,8 +1261,10 @@ class Str
 
         $result = array_shift($segments);
 
-        foreach ($segments as $segment) {
-            $result .= self::toStringOr(array_shift($replace) ?? $search, $search).$segment;
+        $replace = array_values($replace);
+
+        foreach ($segments as $index => $segment) {
+            $result .= self::toStringOr($replace[$index] ?? $search, $search).$segment;
         }
 
         return $result;

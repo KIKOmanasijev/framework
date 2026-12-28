@@ -1977,6 +1977,55 @@ final class SupportCollectionTest extends TestCase
         })->all());
     }
 
+    public function testUniqueByKeyWithIntegersAndStrings(): void
+    {
+        $c = new Collection([
+            'a' => ['id' => 2, 'name' => 'taylor'],
+            'b' => ['id' => 1, 'name' => 'Taylor'],
+            'c' => ['id' => 2, 'name' => 'dayle'],
+            'd' => ['id' => -1, 'name' => ''],
+            'e' => ['id' => 1, 'name' => 'taylor'],
+        ]);
+
+        $this->assertSame(['a', 'b', 'd'], $c->unique('id')->keys()->all());
+        $this->assertSame(['a', 'b', 'd'], $c->uniqueStrict('id')->keys()->all());
+        $this->assertSame(['a', 'b', 'c', 'd'], $c->unique('name')->keys()->all());
+    }
+
+    public function testUniqueByKeyComparesOtherValuesLoosely(): void
+    {
+        $c = new Collection([
+            ['id' => 'a'],
+            ['id' => 1],
+            ['id' => '1.0'],
+            ['id' => 1],
+            ['id' => 'a'],
+            ['id' => 0],
+            ['id' => null],
+        ]);
+
+        $this->assertSame([0, 1, 5], $c->unique('id')->keys()->all());
+        $this->assertSame([0, 1, 2, 5, 6], $c->uniqueStrict('id')->keys()->all());
+    }
+
+    public function testUniqueComparesItemsAsSoonAsTheyAreRetrieved(): void
+    {
+        $first = (object) ['id' => 1];
+        $second = (object) ['id' => 1];
+
+        $c = new Collection([$first, $second, (object) ['id' => 3]]);
+
+        $unique = $c->unique(function ($item) use ($second) {
+            if ($item->id === 3) {
+                $second->id = 2;
+            }
+
+            return $item;
+        });
+
+        $this->assertSame([0, 2], $unique->keys()->all());
+    }
+
     public function testUniqueStrictPreservesTheFirstKeyForEachIdAndType(): void
     {
         $ids = ['a' => null, 'b' => '', 7 => 0, 8 => '0', 9 => '00', 12 => -1, 13 => '-1'];

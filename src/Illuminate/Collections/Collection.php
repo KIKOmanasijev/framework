@@ -1931,10 +1931,20 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
 
         $callback = $this->valueRetriever($key);
 
-        $exists = [];
+        $exists = $lookup = [];
 
-        return $this->reject(function ($item, $key) use ($callback, $strict, &$exists) {
-            if (in_array($id = $callback($item, $key), $exists, $strict)) {
+        return $this->reject(function ($item, $key) use ($callback, $strict, &$exists, &$lookup) {
+            $id = $callback($item, $key);
+
+            // Integers and non-numeric strings are only equal to themselves, so as long as there
+            // are no other values we can look them up instead of searching all of the values.
+            if ((is_int($id) || (is_string($id) && ! is_numeric($id))) && count($lookup) === count($exists)) {
+                if (isset($lookup[$id])) {
+                    return true;
+                }
+
+                $lookup[$id] = true;
+            } elseif (in_array($id, $exists, $strict)) {
                 return true;
             }
 
