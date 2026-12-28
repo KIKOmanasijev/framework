@@ -8,7 +8,9 @@ use Illuminate\Contracts\Config\Repository as RepositoryContract;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Collection;
 use SplFileInfo;
-use Symfony\Component\Finder\Finder;
+use Symfony\Component\Finder\Exception\AccessDeniedException;
+
+use function in_array;
 
 class LoadConfiguration
 {
@@ -213,8 +215,12 @@ class LoadConfiguration
      */
     protected function phpFilesIn($path)
     {
-        foreach (scandir($path) as $entry) {
-            if ($entry[0] === '.' || in_array($entry, ['_svn', 'CVS', '_darcs', 'RCS'], true)) {
+        if (($entries = @scandir($path)) === false) {
+            throw new AccessDeniedException("The configuration directory [{$path}] cannot be read.");
+        }
+
+        foreach ($entries as $entry) {
+            if ($entry[0] === '.' || in_array($entry, ['_svn', 'CVS', '_darcs'], true)) {
                 continue;
             }
 
