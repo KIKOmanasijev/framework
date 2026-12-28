@@ -12,6 +12,7 @@ use Illuminate\Routing\Exceptions\StreamedResponseException;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use Illuminate\Support\Traits\Macroable;
+use ReflectionClass;
 use ReflectionFunction;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedJsonResponse;
@@ -41,12 +42,66 @@ class ResponseFactory implements FactoryContract
     protected $redirector;
 
     /**
+     * The deferred dependency resolvers.
+     *
+     * @var array<string, \Closure>
+     */
+    protected $resolvers = [];
+
+    /**
      * Create a new response factory instance.
      */
     public function __construct(ViewFactory $view, Redirector $redirector)
     {
         $this->view = $view;
         $this->redirector = $redirector;
+    }
+
+    /**
+     * Create a new response factory instance that resolves its dependencies on demand.
+     *
+     * @param  \Closure(): \Illuminate\Contracts\View\Factory  $view
+     * @param  \Closure(): \Illuminate\Routing\Redirector  $redirector
+     * @return static
+     */
+    public static function resolvingUsing(Closure $view, Closure $redirector)
+    {
+        $factory = (new ReflectionClass(static::class))->newInstanceWithoutConstructor();
+
+        // Once unset, the properties are resolved by "__get" the first time they are read.
+        unset($factory->view, $factory->redirector);
+
+        $factory->resolvers = ['view' => $view, 'redirector' => $redirector];
+
+        return $factory;
+    }
+
+    /**
+     * Resolve a deferred dependency the first time it is used.
+     *
+     * @param  string  $name
+     * @return mixed
+     */
+    public function __get($name)
+    {
+        if (! isset($this->resolvers[$name])) {
+            trigger_error('Undefined property: '.static::class.'::$'.$name, E_USER_WARNING);
+
+            return null;
+        }
+
+        return $this->{$name} = ($this->resolvers[$name])();
+    }
+
+    /**
+     * Determine if a deferred dependency exists.
+     *
+     * @param  string  $name
+     * @return bool
+     */
+    public function __isset($name)
+    {
+        return isset($this->resolvers[$name]);
     }
 
     /**
