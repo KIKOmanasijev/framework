@@ -1702,6 +1702,10 @@ trait HasAttributes
      */
     protected function serializeDate(DateTimeInterface $date)
     {
+        if ($date::class === Carbon::class || $date::class === CarbonImmutable::class) {
+            return $date->toJSON();
+        }
+
         return $date instanceof DateTimeImmutable ?
             CarbonImmutable::instance($date)->toJSON() :
             Carbon::instance($date)->toJSON();
