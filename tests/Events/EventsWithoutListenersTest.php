@@ -2,7 +2,10 @@
 
 namespace Illuminate\Tests\Events;
 
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
+use Illuminate\Database\DatabaseTransactionsManager;
 use Illuminate\Events\Dispatcher;
+use Mockery as m;
 use PHPUnit\Framework\TestCase;
 
 final class EventsWithoutListenersTest extends TestCase
@@ -31,6 +34,28 @@ final class EventsWithoutListenersTest extends TestCase
         $this->assertSame(['wildcard', 'interface'], $dispatcher->dispatch(new EventWithoutListeners));
     }
 
+    public function testListenersMayBeAddedBeforeTheTransactionCommits(): void
+    {
+        $callbacks = [];
+        $transactions = m::mock(DatabaseTransactionsManager::class);
+        $transactions->shouldReceive('addCallback')->once()->andReturnUsing(function ($callback) use (&$callbacks) {
+            $callbacks[] = $callback;
+        });
+
+        $dispatcher = (new Dispatcher)->setTransactionManagerResolver(fn () => $transactions);
+        $called = false;
+
+        $this->assertNull($dispatcher->dispatch(new EventAfterCommitWithoutListeners));
+
+        $dispatcher->listen(EventAfterCommitWithoutListeners::class, function () use (&$called) {
+            $called = true;
+        });
+
+        $callbacks[0]();
+
+        $this->assertTrue($called);
+    }
+
     public function testDispatchersWithTheirOwnListenersAreAsked(): void
     {
         $dispatcher = new class extends Dispatcher
@@ -43,6 +68,10 @@ final class EventsWithoutListenersTest extends TestCase
 
         $this->assertSame(['custom'], $dispatcher->dispatch('event'));
     }
+}
+
+class EventAfterCommitWithoutListeners implements ShouldDispatchAfterCommit
+{
 }
 
 interface EventWithoutListenersContract

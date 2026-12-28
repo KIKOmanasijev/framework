@@ -946,7 +946,7 @@ class Dispatcher implements DispatcherContract
     {
         $subject = is_object($event) ? $event : (is_array($payload) ? ($payload[0] ?? null) : $payload);
 
-        if ($subject instanceof ShouldBroadcast) {
+        if ($subject instanceof ShouldBroadcast || $subject instanceof ShouldDispatchAfterCommit) {
             return true;
         }
 
