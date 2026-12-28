@@ -30,6 +30,34 @@ final class RoutingRouteShortcutsTest extends TestCase
         $this->assertInstanceOf(CompiledRoute::class, $route->getCompiled());
     }
 
+    public function testRoutesWithoutPlaceholdersAreCompiledWhenTheCompiledRouteIsRead(): void
+    {
+        $route = (new Route('GET', 'about', fn () => null))->defaults('compiled', 'default');
+        $this->assertFalse(isset($route->compiled));
+        $this->assertNull($route->compiled);
+
+        $route->bind(Request::create('/about'));
+
+        $this->assertTrue(isset($route->compiled));
+        $this->assertFalse(isset($route->missing));
+        $this->assertInstanceOf(CompiledRoute::class, $compiled = $route->compiled);
+        $this->assertSame('/about', $compiled->getStaticPrefix());
+
+        $route->bind(Request::create('/about'));
+
+        $this->assertSame($compiled, $route->compiled);
+        $this->assertSame($compiled, (clone $route)->getCompiled());
+    }
+
+    public function testRoutesWithoutPlaceholdersCanBeSerializedAfterBinding(): void
+    {
+        $route = new Route('GET', 'about', ['uses' => 'Controller@method']);
+        $route->bind(Request::create('/about'));
+        $route->prepareForSerialization();
+
+        $this->assertInstanceOf(CompiledRoute::class, unserialize(serialize($route))->compiled);
+    }
+
     public function testDomainPlaceholdersAreStillBound(): void
     {
         $route = new Route('GET', 'about', ['domain' => '{account}.example.com', 'uses' => fn () => null]);

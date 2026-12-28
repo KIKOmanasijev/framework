@@ -397,6 +397,11 @@ class Route
         // so there is no need to compile the route to a regular expression for those.
         if (! isset($this->action['domain']) && ! str_contains($this->uri, '{')) {
             $this->parameters = $this->defaults;
+
+            // Without the property, "__get" compiles the route if anyone asks for it...
+            if (! isset($this->compiled)) {
+                unset($this->compiled);
+            }
         } else {
             $this->compileRoute();
 
@@ -1512,7 +1517,7 @@ class Route
      */
     public function getCompiled()
     {
-        return $this->compiled ?? ($this->parameters !== null ? $this->compileRoute() : null);
+        return $this->compiled;
     }
 
     /**
@@ -1573,6 +1578,23 @@ class Route
      */
     public function __get($key)
     {
+        if ($key === 'compiled') {
+            $this->compiled = null;
+
+            return $this->compileRoute();
+        }
+
         return $this->parameter($key);
+    }
+
+    /**
+     * Determine if the compiled version of the route is available.
+     *
+     * @param  string  $key
+     * @return bool
+     */
+    public function __isset($key)
+    {
+        return $key === 'compiled';
     }
 }
