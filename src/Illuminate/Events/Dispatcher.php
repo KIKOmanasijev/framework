@@ -930,6 +930,16 @@ class Dispatcher implements DispatcherContract
     }
 
     /**
+     * Determine if events are currently being deferred.
+     *
+     * @return bool
+     */
+    public function isDeferringEvents()
+    {
+        return $this->deferringEvents;
+    }
+
+    /**
      * Determine if the given event should be deferred.
      *
      * @return bool
