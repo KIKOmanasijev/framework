@@ -6,6 +6,7 @@ use ArrayAccess;
 use Closure;
 use Exception;
 use Illuminate\Contracts\Broadcasting\HasBroadcastChannel;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Contracts\Queue\QueueableCollection;
 use Illuminate\Contracts\Queue\QueueableEntity;
 use Illuminate\Contracts\Routing\UrlRoutable;
@@ -28,6 +29,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\Concerns\AsPivot;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\Pivot;
+use Illuminate\Events\Dispatcher;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Str;
@@ -39,6 +41,7 @@ use LogicException;
 use ReflectionClass;
 use ReflectionMethod;
 use Stringable;
+use UnitEnum;
 
 use function array_key_exists;
 use function call_user_func;
@@ -209,6 +212,13 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
      * @var array<class-string<self>, array{boot: list<\ReflectionMethod>, initialize: list<string>}>
      */
     protected static $traitMethods = [];
+
+    /**
+     * The classes for which one constructed model may be cloned for all rows of a query.
+     *
+     * @var array<class-string<self>, bool>
+     */
+    private static $hydratesByCloning = [];
 
     /**
      * The array of global scopes on the model.
@@ -876,6 +886,123 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
         $model->fireModelEvent('retrieved', false);
 
         return $model;
+    }
+
+    /**
+     * Create an existing model instance for each of the given rows.
+     *
+     * Every model starts out the same, so we only construct one and clone it for the other rows.
+     *
+     * @internal
+     *
+     * @param  array<array-key, array<string, mixed>|\stdClass>  $items
+     * @return array<array-key, static>
+     */
+    public function newManyFromBuilder(array $items)
+    {
+        $prototype = $this->newInstance([], true);
+
+        $prototype->setConnection($this->getConnectionName());
+
+        // An object that was made while constructing the model must not be shared by the clones.
+        $state = (array) $prototype;
+
+        array_walk_recursive($state, function ($value): void {
+            if (is_object($value) && ! $value instanceof UnitEnum) {
+                self::$hydratesByCloning[static::class] = false;
+            }
+        });
+
+        $clones = self::hydratesByCloning($this);
+
+        $firesEvent = $prototype->mayHaveRetrievedListeners();
+
+        $models = [];
+
+        foreach ($items as $key => $item) {
+            if ($clones) {
+                $model = clone $prototype;
+
+                $model->attributes = $model->original = (array) $item;
+
+                if ($firesEvent) {
+                    $model->fireModelEvent('retrieved', false);
+                }
+            } else {
+                $model = $this->newFromBuilder($item);
+            }
+
+            $model->preventsLazyLoading = self::preventsLazyLoading();
+
+            $models[$key] = $model;
+        }
+
+        return $models;
+    }
+
+    /**
+     * Determine if the models for the rows of a query may be cloned instead of constructed.
+     *
+     * @internal
+     *
+     * @param  \Illuminate\Database\Eloquent\Model  $model
+     * @return bool
+     */
+    public static function hydratesByCloning(self $model)
+    {
+        return self::$hydratesByCloning[$model::class] ??= $model->isConstructedByFramework();
+    }
+
+    /**
+     * Determine if none of the methods involved in constructing and filling a model is customized.
+     *
+     * @return bool
+     */
+    private function isConstructedByFramework()
+    {
+        if (method_exists($this, '__clone')) {
+            return false;
+        }
+
+        $initializers = array_map(
+            fn ($trait) => (new ReflectionMethod($trait, 'initialize'.class_basename($trait)))->getFileName(),
+            [SoftDeletes::class, Concerns\HasUniqueStringIds::class],
+        );
+
+        foreach ([
+            '__construct', 'bootIfNotBooted', 'fill', 'filterModelEventResults', 'fireCustomModelEvent', 'fireModelEvent',
+            'getAttributes', 'initializeModelAttributes', 'initializeTraits', 'mergeAttributesFromAttributeCasts',
+            'mergeAttributesFromCachedCasts', 'mergeAttributesFromClassCasts', 'mergeCasts', 'mergeDefaultAttributes',
+            'newFromBuilder', 'newInstance', 'setConnection', 'setRawAttributes', 'setTable', 'syncOriginal',
+            ...static::$traitInitializers[static::class],
+        ] as $name) {
+            $method = new ReflectionMethod($this, $name);
+
+            if ($method->class !== self::class && ! in_array($method->getFileName(), $initializers, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Determine if anything could happen when the "retrieved" event of this model is fired.
+     *
+     * @return bool
+     */
+    private function mayHaveRetrievedListeners()
+    {
+        if (! isset(static::$dispatcher)) {
+            return false;
+        }
+
+        return isset($this->dispatchesEvents['retrieved'])
+            || $this instanceof ShouldBroadcast
+            || static::$dispatcher::class !== Dispatcher::class
+            || ! method_exists(static::$dispatcher, 'isDeferringEvents')
+            || static::$dispatcher->isDeferringEvents()
+            || static::$dispatcher->hasListeners('eloquent.retrieved: '.static::class);
     }
 
     /**

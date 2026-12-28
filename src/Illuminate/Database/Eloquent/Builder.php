@@ -526,6 +526,10 @@ class Builder implements BuilderContract
     {
         $instance = $this->newModelInstance();
 
+        if (count($items) > 1 && Model::hydratesByCloning($instance)) {
+            return $instance->newCollection($instance->newManyFromBuilder($items));
+        }
+
         return $instance->newCollection(array_map(function ($item) use ($items, $instance) {
             $model = $instance->newFromBuilder($item);
 
