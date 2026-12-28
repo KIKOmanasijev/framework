@@ -48,7 +48,6 @@ use ReflectionNamedType;
 use RuntimeException;
 use Stringable;
 use ValueError;
-use WeakMap;
 
 use function array_key_exists;
 use function call_user_func;
@@ -59,6 +58,7 @@ use function Illuminate\Support\enum_value;
 use function in_array;
 use function is_array;
 use function is_callable;
+use function is_int;
 use function is_null;
 use function is_object;
 use function is_string;
@@ -225,6 +225,13 @@ trait HasAttributes
      * @var array
      */
     protected static $setAttributeMutatorCache = [];
+
+    /**
+     * The attributes of each class that can be read and written without a mutator or a date conversion.
+     *
+     * @var array<class-string, array<string, array{bool, bool}>>
+     */
+    protected static $plainAttributeCache = [];
 
     /**
      * The last casts of each model class merged with the primary key cast, and what they were built from.
@@ -576,6 +583,12 @@ trait HasAttributes
     {
         if (! $key) {
             return;
+        }
+
+        // Most attributes are neither cast nor mutated, so we can return their value as is.
+        if (isset($this->attributes[$key]) && ! isset($this->casts[$key]) && $this->isPlainAttribute($key) &&
+            ($key !== $this->primaryKey || (is_int($this->attributes[$key]) && $this->getKeyType() === 'int'))) {
+            return $this->attributes[$key];
         }
 
         // If the attribute exists in the attribute array or has a "get" mutator we will
@@ -1172,6 +1185,13 @@ trait HasAttributes
      */
     public function setAttribute($key, $value)
     {
+        // Most attributes are neither cast nor mutated, so we can store their value as is.
+        if (! isset($this->casts[$key]) && $this->isPlainAttribute($key, true) && $key !== $this->primaryKey) {
+            $this->attributes[$key] = $value;
+
+            return $this;
+        }
+
         // First we will check for the presence of a mutator for the set operation
         // which simply lets the developers tweak the attribute as it is set on
         // this model, such as "json_encoding" a listing of data for storage.
@@ -1849,6 +1869,61 @@ trait HasAttributes
         $this->dateFormat = $format;
 
         return $this;
+    }
+
+    /**
+     * Determine if the attribute has no cast, mutator or date conversion.
+     *
+     * @param  mixed  $key
+     * @param  bool  $forWriting
+     * @return bool
+     */
+    private function isPlainAttribute($key, $forWriting = false)
+    {
+        return is_string($key) &&
+            ! array_key_exists($key, $this->casts) &&
+            ! isset($this->classCastCache[$key]) &&
+            ! isset($this->attributeCastCache[$key]) &&
+            (self::$plainAttributeCache[static::class][$key] ??= $this->plainAttributeInformation($key))[$forWriting];
+    }
+
+    /**
+     * Determine if instances of this class read and write the attribute as is, unless it has a cast.
+     *
+     * @param  string  $key
+     * @return array{bool, bool}
+     */
+    private function plainAttributeInformation($key)
+    {
+        if (! $this instanceof EloquentModel || $key === static::CREATED_AT || $key === static::UPDATED_AT || str_contains($key, '->')) {
+            return [false, false];
+        }
+
+        // A model may override any of the methods that would have been called for the attribute.
+        foreach ([
+            'getCasts', 'getCreatedAtColumn', 'getDates', 'getKeyName', 'getUpdatedAtColumn', 'hasCast',
+        ] as $method) {
+            if ((new ReflectionMethod($this, $method))->class !== EloquentModel::class) {
+                return [false, false];
+            }
+        }
+
+        $isPlain = [! $this->hasGetMutator($key) && ! $this->hasAttributeMutator($key), ! $this->hasSetMutator($key) && ! $this->hasAttributeMutator($key)];
+
+        foreach ([
+            ['getAttributeFromArray', 'getAttributeValue', 'hasAttribute', 'hasAttributeGetMutator', 'hasAttributeMutator', 'hasGetMutator',
+                'mergeAttributeFromAttributeCasts', 'mergeAttributeFromCachedCasts', 'mergeAttributeFromClassCasts', 'transformModelValue'],
+            ['hasAttributeSetMutator', 'hasSetMutator', 'isClassCastable', 'isDateAttribute', 'isDateCastable', 'isEncryptedCastable',
+                'isEnumCastable', 'isJsonCastable'],
+        ] as $index => $methods) {
+            foreach ($methods as $method) {
+                if ((new ReflectionMethod($this, $method))->class !== EloquentModel::class) {
+                    $isPlain[$index] = false;
+                }
+            }
+        }
+
+        return $isPlain;
     }
 
     /**

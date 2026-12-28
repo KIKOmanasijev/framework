@@ -1,0 +1,98 @@
+<?php
+
+namespace Illuminate\Tests\Database;
+
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Model;
+use PHPUnit\Framework\TestCase;
+
+use function is_string;
+
+final class DatabaseEloquentPlainAttributesTest extends TestCase
+{
+    public function testCastsAddedAfterAnAttributeWasReadAreUsed(): void
+    {
+        $model = new PlainAttributesStub(['tags' => '["a"]']);
+
+        $this->assertSame('["a"]', $model->tags);
+
+        $model->mergeCasts(['tags' => 'array']);
+        $this->assertSame(['a'], $model->tags);
+
+        $model->tags = ['b'];
+        $this->assertSame('["b"]', $model->getAttributes()['tags']);
+
+        $this->assertSame('["a"]', (new PlainAttributesStub(['tags' => '["a"]']))->tags);
+    }
+
+    public function testMutatorsAreUsed(): void
+    {
+        $model = new PlainAttributesMutatorStub;
+        $model->first_name = 'taylor';
+        $model->last_name = 'otwell';
+        $model->nick_name = 'tay';
+
+        $this->assertSame(['first_name' => 'TAYLOR', 'last_name' => 'otwell', 'nick_name' => 'set tay'], $model->getAttributes());
+        $this->assertSame(['TAYLOR', 'got otwell', 'set tay'], [$model->first_name, $model->last_name, $model->nick_name]);
+    }
+
+    public function testTheKeyIsCastUnlessItIsAnIntegerAlready(): void
+    {
+        $this->assertSame(5, (new PlainAttributesStub(['id' => '5']))->id);
+        $this->assertSame(5, (new PlainAttributesStub(['id' => 5]))->id);
+
+        $model = (new PlainAttributesStub(['id' => 5]))->setKeyType('string');
+        $this->assertSame('5', $model->id);
+
+        $model = (new PlainAttributesStub(['id' => '5', 'code' => '7']))->setKeyName('code');
+        $this->assertSame(['5', 7], [$model->id, $model->code]);
+    }
+
+    public function testOverriddenMethodsAreCalled(): void
+    {
+        $model = new class(['name' => 'taylor', 'published' => '2026-01-02 03:04:05']) extends PlainAttributesStub
+        {
+            public function getAttributeValue($key)
+            {
+                $value = parent::getAttributeValue($key);
+
+                return is_string($value) ? strtoupper($value) : $value;
+            }
+
+            public function getDates()
+            {
+                return ['published'];
+            }
+        };
+
+        $this->assertSame('TAYLOR', $model->name);
+        $this->assertSame('2026', $model->published->format('Y'));
+    }
+}
+
+class PlainAttributesStub extends Model
+{
+    protected $guarded = [];
+
+    public $timestamps = false;
+
+    protected $dateFormat = 'Y-m-d H:i:s';
+}
+
+class PlainAttributesMutatorStub extends PlainAttributesStub
+{
+    public function setFirstNameAttribute($value)
+    {
+        $this->attributes['first_name'] = strtoupper($value);
+    }
+
+    public function getLastNameAttribute($value)
+    {
+        return "got {$value}";
+    }
+
+    protected function nickName(): Attribute
+    {
+        return Attribute::set(fn ($value) => "set {$value}");
+    }
+}
