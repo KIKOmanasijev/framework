@@ -292,6 +292,12 @@ class Dispatcher implements DispatcherContract
      */
     public function dispatch($event, $payload = [], $halt = false)
     {
+        // Most of the framework's own events do not have any listeners. We can return
+        // early for them as there would be nothing to defer, broadcast, or invoke.
+        if (static::class === self::class && $this->wildcards === [] && ! $this->deferringEvents && ! $this->mayHaveListeners($event, $payload)) {
+            return $halt ? null : [];
+        }
+
         // When the given "event" is actually an object, we will assume it is an event
         // object, and use the class as the event name and this event itself as the
         // payload to the handler, which makes object-based events quite simple.
@@ -927,6 +933,38 @@ class Dispatcher implements DispatcherContract
             $this->deferredEvents = $previousDeferredEvents;
             $this->eventsToDefer = $previousEventsToDefer;
         }
+    }
+
+    /**
+     * Determine if dispatching the given event could have any effect at all.
+     *
+     * @param  string|object  $event
+     * @param  mixed  $payload
+     * @return bool
+     */
+    protected function mayHaveListeners($event, $payload)
+    {
+        $subject = is_object($event) ? $event : (is_array($payload) ? ($payload[0] ?? null) : $payload);
+
+        if ($subject instanceof ShouldBroadcast || $subject instanceof ShouldDispatchAfterCommit) {
+            return true;
+        }
+
+        $name = is_object($event) ? $event::class : $event;
+
+        if (isset($this->listeners[$name])) {
+            return true;
+        }
+
+        if (class_exists($name, false)) {
+            foreach (class_implements($name) as $interface) {
+                if (isset($this->listeners[$interface])) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
