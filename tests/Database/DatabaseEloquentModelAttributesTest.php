@@ -581,6 +581,14 @@ final class DatabaseEloquentModelAttributesTest extends TestCase
         $this->assertSame('primary', $model->getConnectionName());
     }
 
+    public function test_models_without_attributes_do_not_affect_their_children(): void
+    {
+        $this->assertSame([], (new ModelWithoutAttributes)->getHidden());
+        $this->assertSame(['secret'], (new ModelWithAttributeOnChild)->getHidden());
+        $this->assertSame(['secret'], (new ModelInheritingAttribute)->getHidden());
+        $this->assertSame([], (new ModelWithoutAttributes)->getHidden());
+    }
+
     public function test_class_attributes_are_not_resolved_again_after_clearing_booted_models(): void
     {
         $table = ModelWithAttributesResolvedOnce::tableAttribute();
@@ -1052,4 +1060,17 @@ trait TraitUsingConnectionAttribute
 class ModelOverridingTraitConnectionAttribute extends Model
 {
     use TraitUsingConnectionAttribute;
+}
+
+class ModelWithoutAttributes extends Model
+{
+}
+
+#[Hidden(['secret'])]
+class ModelWithAttributeOnChild extends ModelWithoutAttributes
+{
+}
+
+class ModelInheritingAttribute extends ModelWithAttributeOnChild
+{
 }

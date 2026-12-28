@@ -325,6 +325,13 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
     protected static array $classAttributes = [];
 
     /**
+     * Indicates whether each class, its parents, or their traits have any PHP attributes.
+     *
+     * @var array<class-string, bool>
+     */
+    protected static array $hasClassAttributes = [];
+
+    /**
      * The name of the "created at" column.
      *
      * @var string|null
@@ -2836,6 +2843,11 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
     protected static function resolveClassAttribute(string $attributeClass, ?string $property = null, ?string $class = null)
     {
         $class ??= static::class;
+
+        if ((static::$hasClassAttributes[$class] ?? true) === false) {
+            return null;
+        }
+
         $property ??= '';
 
         $resolved = static::$classAttributes[$class][$attributeClass] ?? [];
@@ -2846,6 +2858,10 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
 
         try {
             $reflection = new ReflectionClass($class);
+
+            if (! (static::$hasClassAttributes[$class] ??= static::hasClassAttributes($reflection))) {
+                return null;
+            }
 
             do {
                 $attributes = $reflection->getAttributes($attributeClass);
@@ -2871,6 +2887,29 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
         }
 
         return static::$classAttributes[$class][$attributeClass][$property] = null;
+    }
+
+    /**
+     * Determine if the class, its parents, or their traits have any PHP attributes.
+     *
+     * @param  \ReflectionClass<object>  $reflection
+     * @return bool
+     */
+    protected static function hasClassAttributes(ReflectionClass $reflection)
+    {
+        do {
+            if ($reflection->getAttributes() !== []) {
+                return true;
+            }
+
+            foreach ($reflection->getTraits() as $trait) {
+                if ($trait->getAttributes() !== []) {
+                    return true;
+                }
+            }
+        } while ($reflection = $reflection->getParentClass());
+
+        return false;
     }
 
     /**
