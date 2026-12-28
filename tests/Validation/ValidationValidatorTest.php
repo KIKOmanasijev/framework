@@ -4776,6 +4776,40 @@ final class ValidationValidatorTest extends TestCase
         $this->assertSame('There is a duplication!', $v->messages()->first('1'));
     }
 
+    public function testWildcardRulesMayShareStringsButNotObjects()
+    {
+        $rule = new class implements Rule
+        {
+            public $calls = [];
+
+            public function passes($attribute, $value)
+            {
+                $this->calls[] = $attribute;
+
+                return $value !== 3;
+            }
+
+            public function message()
+            {
+                return 'invalid';
+            }
+        };
+
+        $v = new Validator($this->getIlluminateArrayTranslator(), [
+            'items' => [['id' => 1], ['id' => 'a'], ['id' => 3]],
+        ], [
+            'items.*.id' => ['required', 'integer', $rule],
+        ]);
+
+        $this->assertFalse($v->passes());
+        $this->assertSame(['items.0.id', 'items.1.id', 'items.2.id'], $rule->calls);
+        $this->assertSame(['items.1.id', 'items.2.id'], $v->errors()->keys());
+
+        $v->setRules(['items.*.id' => 'required']);
+
+        $this->assertTrue($v->passes());
+    }
+
     public function testRootWildcardRulesApplyToIntegerKeys()
     {
         $trans = $this->getIlluminateArrayTranslator();

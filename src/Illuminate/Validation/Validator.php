@@ -106,6 +106,13 @@ class Validator implements ValidatorContract
     protected $parsedRules = [];
 
     /**
+     * The parsed string rules, keyed by the rule.
+     *
+     * @var array<string, array{0: string, 1: array}>
+     */
+    protected $parsedStringRules = [];
+
+    /**
      * The current rule that is validating.
      *
      * @var string
@@ -598,6 +605,10 @@ class Validator implements ValidatorContract
      */
     protected function shouldBeExcluded($attribute)
     {
+        if ($this->excludeAttributes === []) {
+            return false;
+        }
+
         $prefix = '';
 
         foreach (explode('.', $attribute) as $segment) {
@@ -728,6 +739,10 @@ class Validator implements ValidatorContract
             while (str_contains($key, '.')) {
                 $key = Str::beforeLast($key, '.');
 
+                if (isset($parentKeys[$key])) {
+                    break;
+                }
+
                 $parentKeys[$key] = true;
             }
         }
@@ -746,7 +761,7 @@ class Validator implements ValidatorContract
     {
         $this->currentRule = $rule;
 
-        [$rule, $parameters] = ValidationRuleParser::parse($rule);
+        [$rule, $parameters] = $this->parseRule($rule);
 
         if ($rule === '') {
             return;
@@ -1041,8 +1056,11 @@ class Validator implements ValidatorContract
             return $this->messages->has($cleanedAttribute);
         }
 
-        if (isset($this->failedRules[$cleanedAttribute]) &&
-            array_key_exists('uploaded', $this->failedRules[$cleanedAttribute])) {
+        if (! isset($this->failedRules[$cleanedAttribute])) {
+            return false;
+        }
+
+        if (array_key_exists('uploaded', $this->failedRules[$cleanedAttribute])) {
             return true;
         }
 
@@ -1050,7 +1068,6 @@ class Validator implements ValidatorContract
         // and that rule already failed then we should stop validation at this point
         // as now there is no point in calling other rules with this field empty.
         return $this->hasRule($attribute, $this->implicitRules) &&
-               isset($this->failedRules[$cleanedAttribute]) &&
                array_intersect(array_keys($this->failedRules[$cleanedAttribute]), $this->implicitRules);
     }
 
@@ -1224,7 +1241,7 @@ class Validator implements ValidatorContract
 
         $rules = (array) $rules;
 
-        $this->parsedRules[$attribute] ??= array_map(ValidationRuleParser::parse(...), $this->rules[$attribute]);
+        $this->parsedRules[$attribute] ??= array_map($this->parseRule(...), $this->rules[$attribute]);
 
         foreach ($this->parsedRules[$attribute] as [$rule, $parameters]) {
             if (in_array($rule, $rules)) {
@@ -1241,6 +1258,21 @@ class Validator implements ValidatorContract
     public function attributes()
     {
         return $this->getData();
+    }
+
+    /**
+     * Extract the rule name and parameters from a rule.
+     *
+     * @param  mixed  $rule
+     * @return array{0: mixed, 1: array}
+     */
+    protected function parseRule($rule)
+    {
+        if (! is_string($rule)) {
+            return ValidationRuleParser::parse($rule);
+        }
+
+        return $this->parsedStringRules[$rule] ??= ValidationRuleParser::parse($rule);
     }
 
     /**
