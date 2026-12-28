@@ -17,7 +17,6 @@ use UnexpectedValueException;
 use UnitEnum;
 
 use function call_user_func_array;
-use function count;
 use function func_get_args;
 use function func_num_args;
 use function gettype;
@@ -26,6 +25,7 @@ use function in_array;
 use function is_array;
 use function is_callable;
 use function is_null;
+use function is_object;
 use function is_scalar;
 use function is_string;
 use function sprintf;
@@ -1171,16 +1171,13 @@ trait EnumeratesValues
             $retrieved = enum_value(data_get($item, $key));
             $value = enum_value($value);
 
-            $strings = array_filter([$retrieved, $value], function ($value) {
-                return match (true) {
-                    is_string($value) => true,
-                    $value instanceof \Stringable => true,
-                    default => false,
-                };
-            });
+            // An object may only be compared to another object or, if it is stringable, to a string.
+            if (is_object($retrieved) !== is_object($value)) {
+                [$object, $other] = is_object($retrieved) ? [$retrieved, $value] : [$value, $retrieved];
 
-            if (count($strings) < 2 && count(array_filter([$retrieved, $value], is_object(...))) === 1) {
-                return in_array($operator, ['!=', '<>', '!==']);
+                if (! $object instanceof \Stringable || ! is_string($other)) {
+                    return in_array($operator, ['!=', '<>', '!==']);
+                }
             }
 
             switch ($operator) {
