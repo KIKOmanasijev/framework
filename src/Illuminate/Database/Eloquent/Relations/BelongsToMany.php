@@ -1371,6 +1371,7 @@ class BelongsToMany extends Relation
         // and create a new Pivot model, which is basically a dynamic model that we
         // will set the attributes, table, and connections on it so it will work.
         $prototype = $columns = null;
+        $mayClone = count($models) > 2;
         $dates = [];
 
         foreach ($models as $model) {
@@ -1384,10 +1385,12 @@ class BelongsToMany extends Relation
             } else {
                 $pivot = $this->newExistingPivot($attributes);
 
-                if ($prototype === null && count($models) > 2 && $this->canClonePivot($pivot, $attributes)) {
+                if ($mayClone && $this->canClonePivot($pivot, $attributes)) {
                     $prototype = clone $pivot;
                     $columns = array_keys($attributes);
                 }
+
+                $mayClone = false;
             }
 
             $this->applyChaperonesToPivot($pivot, $this->parent, $model);
@@ -1411,10 +1414,12 @@ class BelongsToMany extends Relation
             [$this, 'newExistingPivot'], [$this, 'newPivot'], [$this->related, 'newPivot'], [$pivot, 'forceFill'],
             [$pivot, 'fromAttributes'], [$pivot, 'fromRawAttributes'], [$pivot, 'getConnectionName'], [$pivot, 'getCreatedAtColumn'],
             [$pivot, 'getRawOriginal'], [$pivot, 'hasTimestampAttributes'], [$pivot, 'setPivotKeys'], [$pivot, 'setRelatedModel'],
+            [$pivot, 'unguarded'], ...(method_exists($pivot, 'defaults') ? [[$pivot, 'defaults']] : []),
             ...($pivot instanceof MorphPivot ? [[$pivot, 'setMorphType'], [$pivot, 'setMorphClass']] : []),
         ], fn ($method) => str_starts_with((new ReflectionMethod(...$method))->getFileName(), dirname(__DIR__).DIRECTORY_SEPARATOR));
 
         if (! $classes[static::class][$this->related::class][$pivot::class] ||
+            ($this->using && $pivot::class !== $this->using) ||
             (! $this->using && $pivot::class !== Pivot::class && $pivot::class !== MorphPivot::class)) {
             return false;
         }

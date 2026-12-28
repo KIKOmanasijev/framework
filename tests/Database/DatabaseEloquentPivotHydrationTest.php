@@ -142,6 +142,23 @@ final class DatabaseEloquentPivotHydrationTest extends TestCase
         $this->assertSame(['1-1', '1-2', '1-3'], $pivots->pluck('label')->all());
     }
 
+    public function testCustomPivotsMayChooseTheClassOfEachPivot(): void
+    {
+        $pivots = PivotHydrationUser::find(1)->roles()->using(PivotHydrationPivotWithSubclasses::class)->withPivot('level')->get()->pluck('pivot');
+
+        $this->assertSame(
+            [PivotHydrationPivotWithLevel::class, PivotHydrationPivotWithoutLevel::class, PivotHydrationPivotWithLevel::class],
+            $pivots->map(fn ($pivot) => $pivot::class)->all()
+        );
+    }
+
+    public function testCustomPivotsMayGenerateTheirDefaults(): void
+    {
+        $pivots = PivotHydrationUser::find(1)->roles()->using(PivotHydrationPivotWithGeneratedDefault::class)->get()->pluck('pivot');
+
+        $this->assertCount(3, $pivots->pluck('token')->unique());
+    }
+
     public function testRelatedModelsMayCreateTheirOwnPivots(): void
     {
         $pivots = PivotHydrationUser::find(1)->belongsToMany(PivotHydrationRoleWithPivot::class, 'role_user', 'user_id', 'role_id')->get()->pluck('pivot');
@@ -234,5 +251,33 @@ class PivotHydrationPivotWithCachedAccessor extends Pivot
     protected function level(): Attribute
     {
         return Attribute::make(get: fn ($value) => $value ?? 'none', set: fn ($value) => ['level' => $value])->shouldCache();
+    }
+}
+
+class PivotHydrationPivotWithSubclasses extends Pivot
+{
+    public static function fromRawAttributes(Model $parent, $attributes, $table, $exists = false)
+    {
+        return $attributes['pivot_level'] ?? $attributes['level'] ?? null
+            ? PivotHydrationPivotWithLevel::fromRawAttributes($parent, $attributes, $table, $exists)
+            : PivotHydrationPivotWithoutLevel::fromRawAttributes($parent, $attributes, $table, $exists);
+    }
+}
+
+class PivotHydrationPivotWithLevel extends Pivot
+{
+}
+
+class PivotHydrationPivotWithoutLevel extends Pivot
+{
+}
+
+class PivotHydrationPivotWithGeneratedDefault extends Pivot
+{
+    use HasDefaultAttributes;
+
+    protected function defaults()
+    {
+        return ['token' => uniqid('', true)];
     }
 }
