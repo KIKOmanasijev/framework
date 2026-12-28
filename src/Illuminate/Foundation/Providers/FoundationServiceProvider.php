@@ -234,7 +234,10 @@ class FoundationServiceProvider extends AggregateServiceProvider
      */
     protected function registerUriUrlGeneration()
     {
-        Uri::setUrlGeneratorResolver(fn () => app('url'));
+        // The class resolves the URL generator from the container unless told otherwise.
+        if (class_exists(Uri::class, false)) {
+            Uri::setUrlGeneratorResolver(fn () => app('url'));
+        }
     }
 
     /**
@@ -246,11 +249,11 @@ class FoundationServiceProvider extends AggregateServiceProvider
     {
         $this->app->scoped(DeferredCallbackCollection::class);
 
-        $this->app['events']->listen(function (CommandFinished $event): void {
+        $this->app['events']->listen(CommandFinished::class, function (CommandFinished $event): void {
             app(DeferredCallbackCollection::class)->invokeWhen(fn ($callback): bool => app()->runningInConsole() && ($event->exitCode === 0 || $callback->always));
         });
 
-        $this->app['events']->listen(function (JobAttempted $event): void {
+        $this->app['events']->listen(JobAttempted::class, function (JobAttempted $event): void {
             if (in_array($event->connectionName, ['sync', 'deferred'])) {
                 return;
             }
