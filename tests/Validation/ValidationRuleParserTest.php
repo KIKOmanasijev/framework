@@ -543,4 +543,45 @@ final class ValidationRuleParserTest extends TestCase
             ],
         ], $results->rules);
     }
+
+    public function testWildcardRulesOnlyExpandTheKeysOfTheirOwnAttribute(): void
+    {
+        $data = ['items' => [
+            ['name' => 'First', 'tags' => ['a', 'b'], 'meta' => ['name' => 'Ignored']],
+            ['tags' => 'not an array'],
+            'not an item',
+        ]];
+
+        $results = (new ValidationRuleParser($data))->explode([
+            'items.*.name' => 'required|string',
+            'items.*.tags.*' => ['string'],
+            'items.*.meta.name' => 'string',
+        ]);
+
+        $this->assertSame([
+            'items.0.name' => ['required', 'string'],
+            'items.1.name' => ['required', 'string'],
+            'items.2.name' => ['required', 'string'],
+            'items.0.tags.0' => ['string'],
+            'items.0.tags.1' => ['string'],
+            'items.0.meta.name' => ['string'],
+            'items.1.meta.name' => ['string'],
+            'items.2.meta.name' => ['string'],
+        ], $results->rules);
+    }
+
+    public function testCompilableWildcardRulesStillReceiveAllOfTheData(): void
+    {
+        $received = [];
+
+        (new ValidationRuleParser(['items' => [['name' => 'First', 'type' => 'a']]]))->explode([
+            'items.*.name' => Rule::forEach(function ($value, $attribute, $data) use (&$received) {
+                $received = $data;
+
+                return ['required'];
+            }),
+        ]);
+
+        $this->assertSame('a', $received['items.0.type']);
+    }
 }

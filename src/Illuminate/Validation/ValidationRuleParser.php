@@ -167,7 +167,9 @@ class ValidationRuleParser
     {
         $pattern = str_replace('\*', '[^\.]*', preg_quote($attribute, '/'));
 
-        $data = ValidationData::initializeAndGatherData($attribute, $this->data);
+        $data = ValidationData::initializeAndGatherData(
+            $attribute, $this->getDataForWildcardRules($attribute, (array) $rules)
+        );
 
         foreach ($data as $key => $value) {
             if (Str::startsWith($key, $attribute) || (bool) preg_match('/^'.$pattern.'\z/', $key)) {
@@ -198,6 +200,49 @@ class ValidationRuleParser
         }
 
         return $results;
+    }
+
+    /**
+     * Get the data that is needed to expand the given wildcard rules.
+     *
+     * @param  string  $attribute
+     * @param  array  $rules
+     * @return array
+     */
+    protected function getDataForWildcardRules($attribute, array $rules)
+    {
+        // Compilable rules receive all of the data. The other rules only need the keys
+        // of their own attribute, so we will not flatten the rest of the attributes
+        // of every item each time we expand the rules of just one of the fields.
+        foreach ($rules as $rule) {
+            if ($rule instanceof CompilableRules) {
+                return $this->data;
+            }
+        }
+
+        return $this->onlySegments($this->data, explode('.', $attribute));
+    }
+
+    /**
+     * Get the subset of the data that is on the path of the given segments.
+     *
+     * @param  mixed  $data
+     * @param  array  $segments
+     * @return mixed
+     */
+    protected function onlySegments($data, array $segments)
+    {
+        if (! is_array($data) || is_null($segment = array_shift($segments))) {
+            return $data;
+        }
+
+        if (str_contains($segment, '*')) {
+            return array_map(fn ($value) => $this->onlySegments($value, $segments), $data);
+        }
+
+        return array_key_exists($segment, $data)
+            ? [$segment => $this->onlySegments($data[$segment], $segments)]
+            : [];
     }
 
     /**
