@@ -10,6 +10,7 @@ use Illuminate\Routing\Route;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Routing\Router;
 use Illuminate\Routing\SortedMiddleware;
+use Illuminate\Support\Collection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -35,6 +36,36 @@ final class RoutingRouteShortcutsTest extends TestCase
         $route->bind(Request::create('http://acme.example.com/about'));
 
         $this->assertSame(['account' => 'acme'], $route->parameters());
+    }
+
+    public function testPrioritiesDoNotApplyToParameters(): void
+    {
+        $this->assertSame(['third', 'second:x'], (new SortedMiddleware(['second:x', 'third'], ['third', 'second:x']))->all());
+        $this->assertSame(['second:x', 'third'], (new SortedMiddleware(['second', 'third'], ['third', 'second:x']))->all());
+    }
+
+    public function testChildrenOfTheRouterMaySortAndResolveMiddleware(): void
+    {
+        $router = new class(new Dispatcher, new Container) extends Router
+        {
+            public $tenant = 'first';
+
+            public function resolveMiddleware(array $middleware, array $excluded = [])
+            {
+                return [...parent::resolveMiddleware($middleware, $excluded), $this->tenant];
+            }
+
+            protected function sortMiddleware(Collection $middlewares)
+            {
+                return ['sorted', ...parent::sortMiddleware($middlewares)];
+            }
+        };
+
+        $route = $router->get('/', ['middleware' => ['web'], 'uses' => fn () => null]);
+        $this->assertSame(['sorted', 'web', 'first'], $router->gatherRouteMiddleware($route));
+
+        $router->tenant = 'second';
+        $this->assertSame(['sorted', 'web', 'second'], $router->gatherRouteMiddleware($route));
     }
 
     public function testGatheredMiddlewareFollowsChangesToTheRouter(): void

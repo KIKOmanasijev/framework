@@ -837,6 +837,11 @@ class Router implements BindingRegistrar, RegistrarContract
      */
     public function gatherRouteMiddleware(Route $route)
     {
+        // Child classes may resolve the middleware from more than what we compare below.
+        if (static::class !== self::class) {
+            return $this->resolveMiddleware($route->gatherMiddleware(), $route->excludedMiddleware());
+        }
+
         $arguments = [
             $route->gatherMiddleware(), $route->excludedMiddleware(),
             $this->middleware, $this->middlewareGroups, $this->middlewarePriority,
@@ -884,7 +889,9 @@ class Router implements BindingRegistrar, RegistrarContract
         }
 
         // There is nothing to put in order when we have a single middleware at most.
-        return isset($middleware[1]) ? $this->sortMiddleware(new Collection($middleware)) : $middleware;
+        return ! isset($middleware[1]) && static::class === self::class
+            ? $middleware
+            : $this->sortMiddleware(new Collection($middleware));
     }
 
     /**

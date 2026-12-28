@@ -44,7 +44,7 @@ class SortedMiddleware extends Collection
             }
 
             // Middleware are usually listed by their own name, which we can look up directly.
-            $priorityIndex = $priorities[$middleware] ?? $this->priorityMapIndex($priorityMap, $middleware);
+            $priorityIndex = $priorities[explode(':', $middleware, 2)[0]] ?? $this->priorityMapIndex($priorityMap, $middleware);
 
             if (! is_null($priorityIndex)) {
                 // This middleware is in the priority map. If we have encountered another middleware
