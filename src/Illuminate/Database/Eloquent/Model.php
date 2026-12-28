@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Attributes\WithoutIncrementing;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\Concerns\AsPivot;
@@ -38,6 +39,7 @@ use JsonSerializable;
 use LogicException;
 use ReflectionClass;
 use ReflectionMethod;
+use ReflectionNamedType;
 use Stringable;
 
 use function array_key_exists;
@@ -430,6 +432,8 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
     /**
      * Resolve the boot and initialize methods of the model's traits.
      *
+     * The methods that return an "Attribute" instance are remembered along the way.
+     *
      * @return array{boot: list<\ReflectionMethod>, initialize: list<string>}
      */
     protected static function resolveTraitMethods()
@@ -441,9 +445,17 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
 
         $boot = [];
         $initialize = [];
+        $attributeMethods = [];
 
         foreach ((new ReflectionClass(static::class))->getMethods() as $method) {
             $name = $method->getName();
+
+            $returnType = $method->getReturnType();
+
+            if ($returnType instanceof ReflectionNamedType &&
+                $returnType->getName() === Attribute::class) {
+                $attributeMethods[] = $method;
+            }
 
             if (! isset($boot[$name]) &&
                 $method->isStatic() &&
@@ -457,6 +469,8 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
                 $initialize[$name] = $name;
             }
         }
+
+        static::$attributeMethods[static::class] = $attributeMethods;
 
         return ['boot' => array_values($boot), 'initialize' => array_values($initialize)];
     }

@@ -280,6 +280,29 @@ final class DatabaseEloquentModelTest extends TestCase
         $this->assertTrue($model->isDirty('asCustomCollectionAsArrayAttribute'));
     }
 
+    public function testMutatedAttributesIncludeBothTypesOfAccessors()
+    {
+        $model = new class extends Model
+        {
+            public function getFirstNameAttribute($value)
+            {
+                return $value;
+            }
+
+            protected function lastName(): Attribute
+            {
+                return Attribute::get(fn ($value) => $value);
+            }
+
+            protected function nickname(): Attribute
+            {
+                return Attribute::set(fn ($value) => $value);
+            }
+        };
+
+        $this->assertSame(['first_name', 'last_name'], $model->getMutatedAttributes());
+    }
+
     public function testDirtyOnCastedStringable()
     {
         $model = new EloquentModelCastingStub;

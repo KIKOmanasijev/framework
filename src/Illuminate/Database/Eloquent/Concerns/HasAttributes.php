@@ -61,6 +61,7 @@ use function is_null;
 use function is_object;
 use function is_string;
 use function sprintf;
+use function strlen;
 
 trait HasAttributes
 {
@@ -217,6 +218,13 @@ trait HasAttributes
      * @var WeakMap<self, array{0: array, 1: string, 2: string, 3: array}>|null
      */
     protected static $mergedCastsCache;
+
+    /**
+     * The methods of each class that return an "Attribute" instance.
+     *
+     * @var array<class-string, list<\ReflectionMethod>>
+     */
+    protected static $attributeMethods = [];
 
     /**
      * The cache of the converted cast types.
@@ -2652,9 +2660,15 @@ trait HasAttributes
      */
     protected static function getMutatorMethods($class)
     {
-        preg_match_all('/(?<=^|;)get([^;]+?)Attribute(;|$)/', implode(';', get_class_methods($class)), $matches);
+        $mutators = [];
 
-        return $matches[1];
+        foreach (get_class_methods($class) as $method) {
+            if (strlen($method) > 12 && str_starts_with($method, 'get') && str_ends_with($method, 'Attribute')) {
+                $mutators[] = substr($method, 3, -9);
+            }
+        }
+
+        return $mutators;
     }
 
     /**
@@ -2667,7 +2681,9 @@ trait HasAttributes
     {
         $instance = is_object($class) ? $class : new $class;
 
-        return (new Collection((new ReflectionClass($instance))->getMethods()))->filter(function ($method) use ($instance): bool {
+        $methods = static::$attributeMethods[$instance::class] ?? (new ReflectionClass($instance))->getMethods();
+
+        return (new Collection($methods))->filter(function ($method) use ($instance): bool {
             $returnType = $method->getReturnType();
 
             if ($returnType instanceof ReflectionNamedType &&
