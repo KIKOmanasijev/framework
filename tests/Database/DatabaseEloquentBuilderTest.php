@@ -19,6 +19,7 @@ use Illuminate\Database\Query\Expression;
 use Illuminate\Database\Query\Grammars\Grammar;
 use Illuminate\Database\Query\Processors\Processor;
 use Illuminate\Database\SQLiteConnection;
+use Illuminate\Events\Dispatcher;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Tests\Database\Concerns\RestoresConnectionResolver;
@@ -672,6 +673,51 @@ final class DatabaseEloquentBuilderTest extends TestCase
         $this->assertContainsOnlyInstancesOf(EloquentBuilderTestStub::class, $models);
         $this->assertSame(['taylor', 'dayle'], array_map(fn ($model) => $model->name, $models));
         $this->assertSame(28, $models[1]->age);
+    }
+
+    public function testModelsMayBeClonedWhenTheyAreHydrated()
+    {
+        $builder = $this->newBuilder($this->newConnection())->setModel(new EloquentBuilderTestClonedStub);
+
+        EloquentBuilderTestClonedStub::$constructed = 0;
+
+        $models = $builder->hydrate([
+            'first' => ['id' => 1, 'name' => 'taylor'],
+            'second' => (object) ['id' => 2, 'name' => 'dayle'],
+            'third' => ['id' => 3],
+        ]);
+
+        $this->assertSame(2, EloquentBuilderTestClonedStub::$constructed);
+        $this->assertSame(['first', 'second', 'third'], $models->keys()->all());
+        $this->assertSame(['id' => 3], $models['third']->getAttributes());
+        $this->assertTrue($models['third']->exists);
+        $this->assertFalse($models['third']->isDirty());
+
+        $models['first']->name = 'abigail';
+
+        $this->assertSame('dayle', $models['second']->name);
+    }
+
+    public function testClonedModelsFireRetrievedEvents()
+    {
+        $builder = $this->newBuilder($this->newConnection())->setModel(new EloquentBuilderTestClonedStub);
+
+        $retrieved = [];
+
+        $dispatcher = Model::getEventDispatcher();
+
+        EloquentBuilderTestClonedStub::setEventDispatcher(new Dispatcher);
+        EloquentBuilderTestClonedStub::retrieved(function ($model) use (&$retrieved) {
+            $retrieved[] = $model->id;
+        });
+
+        try {
+            $builder->hydrate([['id' => 1], ['id' => 2]]);
+        } finally {
+            $dispatcher ? Model::setEventDispatcher($dispatcher) : Model::unsetEventDispatcher();
+        }
+
+        $this->assertSame([1, 2], $retrieved);
     }
 
     public function testEagerLoadRelationsCanBeFlushed()
@@ -2986,6 +3032,25 @@ final class DatabaseEloquentBuilderTest extends TestCase
         $query->allows('from')->with('foo_table');
 
         return $query;
+    }
+}
+
+class EloquentBuilderTestClonedStub extends Model
+{
+    public static $constructed = 0;
+
+    protected $table = 'table';
+
+    public function __construct(array $attributes = [])
+    {
+        parent::__construct($attributes);
+
+        static::$constructed++;
+    }
+
+    public function hydratesByCloning()
+    {
+        return true;
     }
 }
 

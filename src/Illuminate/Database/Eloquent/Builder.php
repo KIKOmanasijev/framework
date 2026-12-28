@@ -526,8 +526,12 @@ class Builder implements BuilderContract
     {
         $instance = $this->newModelInstance();
 
-        return $instance->newCollection(array_map(function ($item) use ($items, $instance) {
-            $model = $instance->newFromBuilder($item);
+        $prototype = $items !== [] && $instance->hydratesByCloning()
+            ? $instance->newInstance([], true)
+            : null;
+
+        return $instance->newCollection(array_map(function ($item) use ($items, $instance, $prototype) {
+            $model = $prototype ? $prototype->cloneFromBuilder($item) : $instance->newFromBuilder($item);
 
             if (count($items) > 1) {
                 $model->preventsLazyLoading = Model::preventsLazyLoading();
