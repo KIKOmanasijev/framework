@@ -12,6 +12,7 @@ use Illuminate\Routing\Exceptions\StreamedResponseException;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use Illuminate\Support\Traits\Macroable;
+use ReflectionClass;
 use ReflectionFunction;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedJsonResponse;
@@ -50,16 +51,29 @@ class ResponseFactory implements FactoryContract
     /**
      * Create a new response factory instance.
      */
-    public function __construct(ViewFactory|Closure $view, Redirector|Closure $redirector)
+    public function __construct(ViewFactory $view, Redirector $redirector)
     {
-        foreach (['view' => $view, 'redirector' => $redirector] as $name => $value) {
-            if ($value instanceof Closure) {
-                unset($this->{$name});
-                $this->resolvers[$name] = $value;
-            } else {
-                $this->{$name} = $value;
-            }
-        }
+        $this->view = $view;
+        $this->redirector = $redirector;
+    }
+
+    /**
+     * Create a new response factory instance that resolves its dependencies on demand.
+     *
+     * @param  \Closure(): \Illuminate\Contracts\View\Factory  $view
+     * @param  \Closure(): \Illuminate\Routing\Redirector  $redirector
+     * @return static
+     */
+    public static function resolvingUsing(Closure $view, Closure $redirector)
+    {
+        $factory = (new ReflectionClass(static::class))->newInstanceWithoutConstructor();
+
+        // Once unset, the properties are resolved by "__get" the first time they are read.
+        unset($factory->view, $factory->redirector);
+
+        $factory->resolvers = ['view' => $view, 'redirector' => $redirector];
+
+        return $factory;
     }
 
     /**

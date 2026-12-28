@@ -32,7 +32,7 @@ final class RoutingLazyResponseFactoryTest extends TestCase
         $view = m::mock(Factory::class);
         $view->shouldReceive('make')->twice()->andReturn(m::mock(View::class, ['render' => 'html']));
 
-        $factory = new ResponseFactory(function () use ($view, &$resolved) {
+        $factory = ResponseFactory::resolvingUsing(function () use ($view, &$resolved) {
             $resolved++;
 
             return $view;
@@ -43,10 +43,29 @@ final class RoutingLazyResponseFactoryTest extends TestCase
         $this->assertSame(1, $resolved);
     }
 
+    public function testTheContainerMayBuildTheFactoryAndItsChildren(): void
+    {
+        $app = new Application;
+        $app->instance(Factory::class, $view = m::mock(Factory::class));
+        $app->instance(Redirector::class, $redirector = m::mock(Redirector::class));
+
+        $child = new class($view, $redirector) extends ResponseFactory
+        {
+            public function dependencies()
+            {
+                return [$this->view, $this->redirector];
+            }
+        };
+
+        $this->assertInstanceOf(ResponseFactory::class, $app->make(ResponseFactory::class));
+        $this->assertSame([$view, $redirector], $app->make($child::class)->dependencies());
+        $this->assertSame([$view, $redirector], $child::resolvingUsing(fn () => $view, fn () => $redirector)->dependencies());
+    }
+
     public function testMacrosMayStillUseTheProperties(): void
     {
         $view = m::mock(Factory::class);
-        $factory = new ResponseFactory(fn () => $view, m::mock(Redirector::class));
+        $factory = ResponseFactory::resolvingUsing(fn () => $view, fn () => m::mock(Redirector::class));
 
         ResponseFactory::macro('viewFactory', function () {
             return isset($this->view) ? $this->view : null;
