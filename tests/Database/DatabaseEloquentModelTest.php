@@ -2,9 +2,11 @@
 
 namespace Illuminate\Tests\Database;
 
+use Carbon\CarbonImmutable;
 use DateTime;
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Exception;
 use Foo\Bar\EloquentModelNamespacedStub;
 use Illuminate\Contracts\Database\Eloquent\Castable;
@@ -129,6 +131,25 @@ final class DatabaseEloquentModelTest extends TestCase
         $model->setAttribute(0, 'value');
 
         $this->assertEquals([0 => 'value'], $model->getAttributes());
+    }
+
+    public function testDatesAreSerializedToJson()
+    {
+        $model = new class extends Model
+        {
+            public function serialize($date)
+            {
+                return $this->serializeDate($date);
+            }
+        };
+
+        $expected = '2026-01-02T03:04:05.000000Z';
+
+        $this->assertSame($expected, $model->serialize(Carbon::parse('2026-01-02 03:04:05', 'UTC')));
+        $this->assertSame($expected, $model->serialize(Carbon::parse('2026-01-02 04:04:05', 'Europe/Amsterdam')));
+        $this->assertSame($expected, $model->serialize(CarbonImmutable::parse('2026-01-02 03:04:05', 'UTC')));
+        $this->assertSame($expected, $model->serialize(new DateTime('2026-01-02 03:04:05', new DateTimeZone('UTC'))));
+        $this->assertSame($expected, $model->serialize(new DateTimeImmutable('2026-01-02 03:04:05', new DateTimeZone('UTC'))));
     }
 
     public function testDirtyAttributes()
