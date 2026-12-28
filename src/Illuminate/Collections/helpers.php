@@ -84,6 +84,12 @@ if (! function_exists('data_get')) {
             return $target;
         }
 
+        // Most keys are the name of a single item, so there is nothing to split or to replace.
+        if (is_string($key) && is_array($target) && isset($target[$key]) &&
+            ! str_contains($key, '.') && ! in_array($key[0] ?? '', ['*', '{', '\\'], true)) {
+            return $target[$key];
+        }
+
         $key = is_array($key) ? $key : explode('.', $key);
 
         foreach ($key as $i => $segment) {

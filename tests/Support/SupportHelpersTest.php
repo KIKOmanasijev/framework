@@ -313,6 +313,20 @@ final class SupportHelpersTest extends TestCase
         $this->assertFalse(data_has($plainArray, null));
     }
 
+    public function testDataGetWithPlainKeys(): void
+    {
+        $array = ['name' => 'Taylor', 'email' => null, '' => 'empty', '*' => 'asterisk', '{first}' => 'first', 'first.name' => 'dotted'];
+
+        $this->assertSame('Taylor', data_get($array, 'name'));
+        $this->assertNull(data_get($array, 'email', 'default'));
+        $this->assertSame('default', data_get($array, 'age', 'default'));
+        $this->assertSame('empty', data_get($array, ''));
+        $this->assertSame('default', data_get($array, 'first.name', 'default'));
+        $this->assertSame(array_values($array), data_get($array, '*'));
+        $this->assertSame('Taylor', data_get($array, '{first}'));
+        $this->assertSame('asterisk', data_get($array, '\\*'));
+    }
+
     public function testDataGet(): void
     {
         $object = (object) ['users' => ['name' => ['Taylor', 'Otwell']]];
