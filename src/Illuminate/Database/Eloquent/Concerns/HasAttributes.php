@@ -234,6 +234,13 @@ trait HasAttributes
     protected static $plainAttributeCache = [];
 
     /**
+     * Whether each class reads and writes its plain attributes without any customization.
+     *
+     * @var array<class-string, array{bool, bool}>
+     */
+    private static $plainAttributeMethods = [];
+
+    /**
      * The last casts of each model class merged with the primary key cast, and what they were built from.
      *
      * @var array<class-string<self>, array{0: array, 1: string, 2: string, 3: array}>
@@ -587,7 +594,7 @@ trait HasAttributes
 
         // Most attributes are neither cast nor mutated, so we can return their value as is.
         if (isset($this->attributes[$key]) && ! isset($this->casts[$key]) && $this->isPlainAttribute($key) &&
-            ($key !== $this->primaryKey || (is_int($this->attributes[$key]) && $this->getKeyType() === 'int'))) {
+            ($key !== $this->primaryKey || (is_int($this->attributes[$key]) && $this->getKeyType() === 'int' && $this->usesDefaultCasting()))) {
             return $this->attributes[$key];
         }
 
@@ -1899,31 +1906,33 @@ trait HasAttributes
             return [false, false];
         }
 
-        // A model may override any of the methods that would have been called for the attribute.
-        foreach ([
-            'getCasts', 'getCreatedAtColumn', 'getDates', 'getKeyName', 'getUpdatedAtColumn', 'hasCast',
-        ] as $method) {
-            if ((new ReflectionMethod($this, $method))->class !== EloquentModel::class) {
-                return [false, false];
-            }
+        [$reads, $writes] = self::$plainAttributeMethods[static::class] ??= $this->plainAttributeMethods();
+
+        return [
+            $reads && ! $this->hasGetMutator($key) && ! $this->hasAttributeMutator($key),
+            $writes && ! $this->hasSetMutator($key) && ! $this->hasAttributeMutator($key),
+        ];
+    }
+
+    /**
+     * Determine if this class overrides none of the methods that would be called to read and write a plain attribute.
+     *
+     * @return array{bool, bool}
+     */
+    private function plainAttributeMethods()
+    {
+        $original = fn ($method) => (new ReflectionMethod($this, $method))->class === EloquentModel::class;
+
+        if (! array_all(['getCasts', 'getCreatedAtColumn', 'getDates', 'getKeyName', 'getUpdatedAtColumn', 'hasAttributeMutator', 'hasCast'], $original)) {
+            return [false, false];
         }
 
-        $isPlain = [! $this->hasGetMutator($key) && ! $this->hasAttributeMutator($key), ! $this->hasSetMutator($key) && ! $this->hasAttributeMutator($key)];
-
-        foreach ([
-            ['getAttributeFromArray', 'getAttributeValue', 'hasAttribute', 'hasAttributeGetMutator', 'hasAttributeMutator', 'hasGetMutator',
-                'mergeAttributeFromAttributeCasts', 'mergeAttributeFromCachedCasts', 'mergeAttributeFromClassCasts', 'transformModelValue'],
-            ['hasAttributeSetMutator', 'hasSetMutator', 'isClassCastable', 'isDateAttribute', 'isDateCastable', 'isEncryptedCastable',
-                'isEnumCastable', 'isJsonCastable'],
-        ] as $index => $methods) {
-            foreach ($methods as $method) {
-                if ((new ReflectionMethod($this, $method))->class !== EloquentModel::class) {
-                    $isPlain[$index] = false;
-                }
-            }
-        }
-
-        return $isPlain;
+        return [
+            array_all(['getAttributeFromArray', 'getAttributeValue', 'hasAttribute', 'hasAttributeGetMutator', 'hasGetMutator',
+                'mergeAttributeFromAttributeCasts', 'mergeAttributeFromCachedCasts', 'mergeAttributeFromClassCasts', 'transformModelValue'], $original),
+            array_all(['hasAttributeSetMutator', 'hasSetMutator', 'isClassCastable', 'isDateAttribute', 'isDateCastable', 'isEncryptedCastable',
+                'isEnumCastable', 'isJsonCastable'], $original),
+        ];
     }
 
     /**

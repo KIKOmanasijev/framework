@@ -48,6 +48,40 @@ final class DatabaseEloquentPlainAttributesTest extends TestCase
         $this->assertSame(['5', 7], [$model->id, $model->code]);
     }
 
+    public function testOverriddenChecksMayReadOtherAttributes(): void
+    {
+        $model = new class(['name' => 'taylor', 'locked' => false]) extends PlainAttributesStub
+        {
+            public function hasSetMutator($key)
+            {
+                return $this->getAttribute('locked') === true && parent::hasSetMutator($key);
+            }
+
+            protected function castAttribute($key, $value)
+            {
+                return $key === 'id' ? "usr_{$value}" : parent::castAttribute($key, $value);
+            }
+        };
+
+        $model->name = 'abigail';
+        $model->id = 5;
+
+        $this->assertSame(['abigail', false, 'usr_5'], [$model->name, $model->locked, $model->id]);
+    }
+
+    public function testMutatorsMayBeTurnedOffByAnOverride(): void
+    {
+        $model = new class extends PlainAttributesMutatorStub
+        {
+            public function hasAttributeMutator($key)
+            {
+                return false;
+            }
+        };
+
+        $this->assertSame((new PlainAttributesMutatorStub)->setAttribute('nick_name', 'tay')->getAttributes(), $model->setAttribute('nick_name', 'tay')->getAttributes());
+    }
+
     public function testOverriddenMethodsAreCalled(): void
     {
         $model = new class(['name' => 'taylor', 'published' => '2026-01-02 03:04:05']) extends PlainAttributesStub
