@@ -40,6 +40,10 @@ class DeferredCallbackCollection implements ArrayAccess, Countable
      */
     public function invokeWhen(?Closure $when = null): void
     {
+        if ($this->callbacks === []) {
+            return;
+        }
+
         $when ??= fn (): bool => true;
 
         $this->forgetDuplicates();

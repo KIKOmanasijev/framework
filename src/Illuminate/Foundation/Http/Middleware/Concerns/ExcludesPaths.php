@@ -36,6 +36,11 @@ trait ExcludesPaths
      */
     protected function urlMatchesPattern($request, $pattern)
     {
+        // Every URL starts with its scheme, so a pattern like "api/*" can't match one.
+        if ($pattern === '' || ($pattern[0] !== '*' && $pattern[0] !== 'h')) {
+            return false;
+        }
+
         if (! str_contains($pattern, '?')) {
             return Str::is($pattern, $request->url());
         }

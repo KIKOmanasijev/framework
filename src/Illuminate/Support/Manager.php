@@ -100,7 +100,8 @@ abstract class Manager
             return $this->callCustomCreator($driver);
         }
 
-        $method = 'create'.Str::studly($driver).'Driver';
+        // Method names are case-insensitive, so there is no need to studly a single word.
+        $method = 'create'.(ctype_alnum((string) $driver) ? $driver : Str::studly($driver)).'Driver';
 
         if (method_exists($this, $method)) {
             return $this->$method();
