@@ -155,6 +155,41 @@ class Validator implements ValidatorContract
     protected $inArrayValueGroups = [];
 
     /**
+     * Indicates if message and attribute lookup caches are active for the current pass.
+     *
+     * @var bool
+     */
+    protected $cachingMessageLookups = false;
+
+    /**
+     * The cached dotted custom messages from the translator for the current pass.
+     *
+     * @var array|null
+     */
+    protected $translatedCustomMessages = null;
+
+    /**
+     * The cached dotted attribute names from the translator for the current pass.
+     *
+     * @var array|null
+     */
+    protected $translatedAttributes = null;
+
+    /**
+     * The cached wildcard index for custom messages during the current pass.
+     *
+     * @var array|null
+     */
+    protected $customMessageWildcards = null;
+
+    /**
+     * The cached wildcard patterns for custom attributes during the current pass.
+     *
+     * @var array|null
+     */
+    protected $customAttributeWildcards = null;
+
+    /**
      * All of the registered "after" callbacks.
      *
      * @var array
@@ -497,45 +532,66 @@ class Validator implements ValidatorContract
 
         [$this->distinctValues, $this->distinctValueGroups, $this->inArrayValueGroups, $this->failedRules] = [[], [], [], []];
 
-        // We'll spin through each rule, validating the attributes attached to that
-        // rule. Any error messages will be added to the containers with each of
-        // the other error messages, returning true if we don't have messages.
-        foreach ($this->rules as $attribute => $rules) {
-            if ($this->shouldBeExcluded($attribute)) {
-                continue;
-            }
+        $this->cachingMessageLookups = true;
+        $this->flushMessageLookupCaches();
 
-            if ($this->stopOnFirstFailure && $this->messages->isNotEmpty()) {
-                break;
-            }
-
-            foreach ($rules as $rule) {
-                $this->validateAttribute($attribute, $rule);
-
+        try {
+            // We'll spin through each rule, validating the attributes attached to that
+            // rule. Any error messages will be added to the containers with each of
+            // the other error messages, returning true if we don't have messages.
+            foreach ($this->rules as $attribute => $rules) {
                 if ($this->shouldBeExcluded($attribute)) {
+                    continue;
+                }
+
+                if ($this->stopOnFirstFailure && $this->messages->isNotEmpty()) {
                     break;
                 }
 
-                if ($this->shouldStopValidating($attribute)) {
-                    break;
+                foreach ($rules as $rule) {
+                    $this->validateAttribute($attribute, $rule);
+
+                    if ($this->shouldBeExcluded($attribute)) {
+                        break;
+                    }
+
+                    if ($this->shouldStopValidating($attribute)) {
+                        break;
+                    }
                 }
             }
-        }
 
-        foreach ($this->rules as $attribute => $rules) {
-            if ($this->shouldBeExcluded($attribute)) {
-                $this->removeAttribute($attribute);
+            foreach ($this->rules as $attribute => $rules) {
+                if ($this->shouldBeExcluded($attribute)) {
+                    $this->removeAttribute($attribute);
+                }
             }
-        }
 
-        // Here we will spin through all of the "after" hooks on this validator and
-        // fire them off. This gives the callbacks a chance to perform all kinds
-        // of other validation that needs to get wrapped up in this operation.
-        foreach ($this->after as $after) {
-            $after();
-        }
+            // Here we will spin through all of the "after" hooks on this validator and
+            // fire them off. This gives the callbacks a chance to perform all kinds
+            // of other validation that needs to get wrapped up in this operation.
+            foreach ($this->after as $after) {
+                $after();
+            }
 
-        return $this->messages->isEmpty();
+            return $this->messages->isEmpty();
+        } finally {
+            $this->cachingMessageLookups = false;
+            $this->flushMessageLookupCaches();
+        }
+    }
+
+    /**
+     * Flush the cached message and attribute lookup tables.
+     *
+     * @return void
+     */
+    protected function flushMessageLookupCaches()
+    {
+        $this->translatedCustomMessages = null;
+        $this->translatedAttributes = null;
+        $this->customMessageWildcards = null;
+        $this->customAttributeWildcards = null;
     }
 
     /**
@@ -1558,6 +1614,7 @@ class Validator implements ValidatorContract
     public function setCustomMessages(array $messages)
     {
         $this->customMessages = array_merge($this->customMessages, $messages);
+        $this->customMessageWildcards = null;
 
         return $this;
     }
@@ -1570,6 +1627,7 @@ class Validator implements ValidatorContract
     public function setAttributeNames(array $attributes)
     {
         $this->customAttributes = $attributes;
+        $this->customAttributeWildcards = null;
 
         return $this;
     }
@@ -1582,6 +1640,7 @@ class Validator implements ValidatorContract
     public function addCustomAttributes(array $attributes)
     {
         $this->customAttributes = array_merge($this->customAttributes, $attributes);
+        $this->customAttributeWildcards = null;
 
         return $this;
     }

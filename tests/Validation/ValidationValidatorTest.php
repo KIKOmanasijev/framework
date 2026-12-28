@@ -4833,6 +4833,69 @@ final class ValidationValidatorTest extends TestCase
         $this->assertSame(['names.0'], $v->errors()->keys());
     }
 
+    public function testTranslatorCustomMessagesAndAttributesAreLoadedOncePerPass()
+    {
+        $loader = new ArrayLoader;
+        $loader->addMessages('en', 'validation', [
+            'required' => 'The :attribute field is required.',
+            'custom' => [
+                'other' => ['required' => 'Other required.'],
+                'items.*.sku' => ['required' => 'SKU required.'],
+            ],
+            'attributes' => [
+                'items.*.name' => 'item name',
+            ],
+        ]);
+
+        $trans = new class($loader, 'en') extends Translator
+        {
+            public array $arrayLookups = [];
+
+            public function get($key, array $replace = [], $locale = null, $fallback = true)
+            {
+                if ($key === 'validation.custom' || $key === 'validation.attributes') {
+                    $this->arrayLookups[$key] = ($this->arrayLookups[$key] ?? 0) + 1;
+                }
+
+                return parent::get($key, $replace, $locale, $fallback);
+            }
+        };
+
+        $data = ['items' => [['name' => '', 'sku' => ''], ['name' => '', 'sku' => ''], ['name' => '', 'sku' => '']]];
+        $rules = ['items.*.name' => 'required', 'items.*.sku' => 'required'];
+
+        $v = new Validator($trans, $data, $rules);
+
+        $this->assertFalse($v->passes());
+        $this->assertSame(1, $trans->arrayLookups['validation.custom']);
+        $this->assertSame(1, $trans->arrayLookups['validation.attributes']);
+        $this->assertSame('The item name field is required.', $v->errors()->first('items.0.name'));
+        $this->assertSame('SKU required.', $v->errors()->first('items.2.sku'));
+
+        $trans->addLines(['validation.attributes.items.*.name' => 'updated item name'], 'en');
+
+        $this->assertFalse($v->passes());
+        $this->assertSame('The updated item name field is required.', $v->errors()->first('items.0.name'));
+    }
+
+    public function testCustomMessageWildcardAndExactPrecedenceIsPreserved()
+    {
+        $trans = $this->getIlluminateArrayTranslator();
+
+        $v1 = new Validator($trans, ['items' => [['name' => ''], ['name' => '']]], ['items.*.name' => 'required'], [
+            'items.*.name.required' => 'Wildcard wins',
+            'items.0.name.required' => 'Exact loses',
+        ]);
+        $this->assertSame('Wildcard wins', $v1->errors()->first('items.0.name'));
+
+        $v2 = new Validator($trans, ['items' => [['name' => ''], ['name' => '']]], ['items.*.name' => 'required'], [
+            'items.0.name.required' => 'Exact wins',
+            'items.*.name.required' => 'Wildcard fallback',
+        ]);
+        $this->assertSame('Exact wins', $v2->errors()->first('items.0.name'));
+        $this->assertSame('Wildcard fallback', $v2->errors()->first('items.1.name'));
+    }
+
     public function testValidateUnique()
     {
         $trans = $this->getIlluminateArrayTranslator();

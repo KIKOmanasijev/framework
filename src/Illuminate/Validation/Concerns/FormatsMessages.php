@@ -9,12 +9,14 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\File\File;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
+use function array_key_exists;
 use function array_slice;
 use function extension_loaded;
 use function func_get_args;
 use function in_array;
 use function is_array;
 use function is_bool;
+use function is_int;
 use function is_null;
 use function is_scalar;
 use function is_string;
@@ -109,16 +111,27 @@ trait FormatsMessages
      */
     protected function getFromLocalArray($attribute, $lowerRule, $source = null)
     {
+        $isCustom = ! $source;
         $source = $source ?: $this->customMessages;
+
+        if ($source === []) {
+            return null;
+        }
 
         $keys = ["{$attribute}.{$lowerRule}", $lowerRule, $attribute];
 
         if ($this->getAttributeType($attribute) !== 'file') {
             $shortRule = "{$attribute}.".Str::snake(class_basename($lowerRule));
 
-            if (! in_array($shortRule, $keys)) {
+            if (! in_array($shortRule, $keys, true)) {
                 $keys[] = $shortRule;
             }
+        }
+
+        if ($isCustom && $this->cachingMessageLookups) {
+            $index = $this->customMessageWildcards ??= $this->buildWildcardMessageIndex($source);
+
+            return $this->findMessageUsingIndex($source, $index, $keys, $attribute, $lowerRule);
         }
 
         // First we will check for a custom message for an attribute specific rule
@@ -156,6 +169,94 @@ trait FormatsMessages
     }
 
     /**
+     * Build a lookup index of wildcard patterns and key positions for a message array.
+     *
+     * @param  array  $source
+     * @return array{wildcards: array<int, array{0: int, 1: int|string, 2: string}>, positions: array<int|string, int>}
+     */
+    private function buildWildcardMessageIndex(array $source): array
+    {
+        $wildcards = [];
+        $position = 0;
+
+        foreach (array_keys($source) as $sourceKey) {
+            if (is_string($sourceKey) && str_contains($sourceKey, '*')) {
+                $pattern = '#^'.str_replace('\*', '([^.]*)', preg_quote($sourceKey, '#')).'\z#u';
+                $wildcards[] = [$position, $sourceKey, $pattern];
+            }
+
+            $position++;
+        }
+
+        return [
+            'wildcards' => $wildcards,
+            'positions' => $wildcards !== [] ? array_flip(array_keys($source)) : [],
+        ];
+    }
+
+    /**
+     * Resolve a local message using a precomputed wildcard index while preserving key order.
+     *
+     * @param  array  $source
+     * @param  array{wildcards: array<int, array{0: int, 1: int|string, 2: string}>, positions: array<int|string, int>}  $index
+     * @param  array<int, int|string>  $keys
+     * @param  int|string  $attribute
+     * @param  string  $lowerRule
+     * @return string|array|null
+     */
+    private function findMessageUsingIndex(array $source, array $index, array $keys, $attribute, $lowerRule)
+    {
+        $wildcards = $index['wildcards'];
+        $positions = $index['positions'];
+
+        foreach ($keys as $key) {
+            if ($wildcards === []) {
+                if (array_key_exists($key, $source)) {
+                    $message = $source[$key];
+
+                    if ($key === $attribute && is_array($message) && (is_int($attribute) || (string) (int) $key !== (string) $key)) {
+                        return $message[$lowerRule] ?? null;
+                    }
+
+                    return $message;
+                }
+
+                continue;
+            }
+
+            $exactPos = array_key_exists($key, $positions) ? $positions[$key] : PHP_INT_MAX;
+
+            foreach ($wildcards as [$pos, $sourceKey, $pattern]) {
+                if ($pos > $exactPos) {
+                    break;
+                }
+
+                if (preg_match($pattern, (string) $key) === 1) {
+                    $message = $source[$sourceKey];
+
+                    if (is_array($message)) {
+                        return $message[$lowerRule] ?? null;
+                    }
+
+                    return $message;
+                }
+            }
+
+            if ($exactPos !== PHP_INT_MAX) {
+                $message = $source[$key];
+
+                if ($key === $attribute && is_array($message) && (is_int($attribute) || (string) (int) $key !== (string) $key)) {
+                    return $message[$lowerRule] ?? null;
+                }
+
+                return $message;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Get the custom error message from the translator.
      *
      * @param  array|string  $keys
@@ -175,9 +276,9 @@ trait FormatsMessages
                 '/^validation\.custom\./', '', $key
             );
 
-            $message = $this->getWildcardCustomMessages(Arr::dot(
-                (array) $this->translator->get('validation.custom')
-            ), $shortKey, $key);
+            $message = $this->getWildcardCustomMessages(
+                $this->getTranslatedCustomMessages(), $shortKey, $key
+            );
 
             if ($message !== $key) {
                 return $message;
@@ -185,6 +286,44 @@ trait FormatsMessages
         }
 
         return Arr::last(Arr::wrap($keys));
+    }
+
+    /**
+     * Get the dotted custom messages array from the translator.
+     *
+     * @return array
+     */
+    private function getTranslatedCustomMessages(): array
+    {
+        if (! $this->cachingMessageLookups) {
+            return Arr::dot((array) $this->translator->get('validation.custom'));
+        }
+
+        $locale = $this->translator->getLocale();
+
+        if ($this->translatedCustomMessages === null || $this->translatedCustomMessages['locale'] !== $locale) {
+            $messages = Arr::dot((array) $this->translator->get('validation.custom'));
+
+            $wildcards = [];
+            $position = 0;
+
+            foreach ($messages as $key => $message) {
+                if (is_string($key) && str_contains($key, '*')) {
+                    $wildcards[] = [$position, $key, $message];
+                }
+
+                $position++;
+            }
+
+            $this->translatedCustomMessages = [
+                'locale' => $locale,
+                'messages' => $messages,
+                'wildcards' => $wildcards,
+                'positions' => $wildcards !== [] ? array_flip(array_keys($messages)) : [],
+            ];
+        }
+
+        return $this->translatedCustomMessages['messages'];
     }
 
     /**
@@ -197,6 +336,29 @@ trait FormatsMessages
      */
     protected function getWildcardCustomMessages($messages, $search, $default)
     {
+        if ($this->translatedCustomMessages !== null && $messages === $this->translatedCustomMessages['messages']) {
+            $wildcards = $this->translatedCustomMessages['wildcards'];
+            $exactMatches = array_key_exists($search, $messages) && (is_int($search) || (string) (int) $search !== (string) $search);
+
+            if ($wildcards === []) {
+                return $exactMatches ? $messages[$search] : $default;
+            }
+
+            $exactPos = $exactMatches ? $this->translatedCustomMessages['positions'][$search] : PHP_INT_MAX;
+
+            foreach ($wildcards as [$pos, $key, $message]) {
+                if ($pos > $exactPos) {
+                    break;
+                }
+
+                if (Str::is($key, $search)) {
+                    return $message;
+                }
+            }
+
+            return $exactMatches ? $messages[$search] : $default;
+        }
+
         foreach ($messages as $key => $message) {
             if ($search === $key || (Str::contains($key, ['*']) && Str::is($key, $search))) {
                 return $message;
@@ -345,11 +507,59 @@ trait FormatsMessages
      */
     protected function getAttributeFromTranslations($name)
     {
-        if (! is_array($attributes = $this->translator->get('validation.attributes'))) {
+        if (! is_array($attributes = $this->getTranslatedAttributes())) {
             return null;
         }
 
-        return $this->getAttributeFromLocalArray($name, Arr::dot($attributes));
+        return $this->getAttributeFromLocalArray($name, $attributes);
+    }
+
+    /**
+     * Get the dotted attribute names array from the translator.
+     *
+     * @return array|null
+     */
+    private function getTranslatedAttributes(): ?array
+    {
+        if (! $this->cachingMessageLookups) {
+            $attributes = $this->translator->get('validation.attributes');
+
+            return is_array($attributes) ? Arr::dot($attributes) : null;
+        }
+
+        $locale = $this->translator->getLocale();
+
+        if ($this->translatedAttributes === null || $this->translatedAttributes['locale'] !== $locale) {
+            $attributes = $this->translator->get('validation.attributes');
+            $dotted = is_array($attributes) ? Arr::dot($attributes) : null;
+
+            $this->translatedAttributes = [
+                'locale' => $locale,
+                'attributes' => $dotted,
+                'wildcards' => $dotted !== null ? $this->extractWildcardAttributePatterns($dotted) : [],
+            ];
+        }
+
+        return $this->translatedAttributes['attributes'];
+    }
+
+    /**
+     * Extract compiled wildcard patterns from an attribute names array.
+     *
+     * @param  array  $attributes
+     * @return array<int|string, string>
+     */
+    private function extractWildcardAttributePatterns(array $attributes): array
+    {
+        $wildcards = [];
+
+        foreach (array_keys($attributes) as $sourceKey) {
+            if (is_string($sourceKey) && str_contains($sourceKey, '*')) {
+                $wildcards[$sourceKey] = '#^'.str_replace('\*', '([^.]*)', preg_quote($sourceKey, '#')).'\z#u';
+            }
+        }
+
+        return $wildcards;
     }
 
     /**
@@ -361,10 +571,35 @@ trait FormatsMessages
      */
     protected function getAttributeFromLocalArray($attribute, $source = null)
     {
+        $isCustom = ! $source;
         $source = $source ?: $this->customAttributes;
+
+        if ($source === []) {
+            return null;
+        }
 
         if (isset($source[$attribute])) {
             return $source[$attribute];
+        }
+
+        if ($this->cachingMessageLookups) {
+            $wildcards = null;
+
+            if ($isCustom) {
+                $wildcards = $this->customAttributeWildcards ??= $this->extractWildcardAttributePatterns($this->customAttributes);
+            } elseif ($this->translatedAttributes !== null && $source === $this->translatedAttributes['attributes']) {
+                $wildcards = $this->translatedAttributes['wildcards'];
+            }
+
+            if ($wildcards !== null) {
+                foreach ($wildcards as $sourceKey => $pattern) {
+                    if (preg_match($pattern, $attribute) === 1) {
+                        return $source[$sourceKey];
+                    }
+                }
+
+                return null;
+            }
         }
 
         foreach (array_keys($source) as $sourceKey) {
