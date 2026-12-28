@@ -2,15 +2,12 @@
 
 namespace Illuminate\Tests\Foundation;
 
-use Illuminate\Config\Repository;
 use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Routing\UrlGenerator;
 use Illuminate\Events\Dispatcher;
-use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Providers\FoundationServiceProvider;
-use Illuminate\Foundation\Support\Providers\EventServiceProvider;
 use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Support\Uri;
 use Mockery as m;
@@ -58,26 +55,5 @@ final class FoundationLazyProvidersTest extends TestCase
 
         $this->assertTrue($events->hasListeners(CommandFinished::class));
         $this->assertTrue($events->hasListeners(JobAttempted::class));
-    }
-
-    public function testDiscoveredAndListedEventsAreRegistered(): void
-    {
-        $app = new Application;
-        $app['config'] = new Repository;
-        $app['files'] = new Filesystem;
-        $app['events'] = $events = new Dispatcher($app);
-
-        $app->register(new class($app) extends EventServiceProvider
-        {
-            protected $listen = ['event' => ['Listener@first', 'Listener@first', 'Listener@second']];
-
-            public function shouldDiscoverEvents()
-            {
-                return false;
-            }
-        });
-        $app->boot();
-
-        $this->assertCount(2, $events->getRawListeners()['event']);
     }
 }

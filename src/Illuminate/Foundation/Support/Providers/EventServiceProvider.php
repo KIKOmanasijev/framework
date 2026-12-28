@@ -77,13 +77,9 @@ class EventServiceProvider extends ServiceProvider
         $this->booting(function (): void {
             $events = $this->getEvents();
 
-            if ($events !== []) {
-                $dispatcher = $this->app->make('events');
-
-                foreach ($events as $event => $listeners) {
-                    foreach (array_unique($listeners, SORT_REGULAR) as $listener) {
-                        $dispatcher->listen($event, $listener);
-                    }
+            foreach ($events as $event => $listeners) {
+                foreach (array_unique($listeners, SORT_REGULAR) as $listener) {
+                    Event::listen($event, $listener);
                 }
             }
 
@@ -277,7 +273,7 @@ class EventServiceProvider extends ServiceProvider
     {
         if (! isset($this->listen[Registered::class]) ||
             ! in_array(SendEmailVerificationNotification::class, Arr::wrap($this->listen[Registered::class]))) {
-            $this->app->make('events')->listen(Registered::class, SendEmailVerificationNotification::class);
+            Event::listen(Registered::class, SendEmailVerificationNotification::class);
         }
     }
 }

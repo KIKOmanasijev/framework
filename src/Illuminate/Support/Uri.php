@@ -3,7 +3,6 @@
 namespace Illuminate\Support;
 
 use Closure;
-use Illuminate\Container\Container;
 use Illuminate\Contracts\Routing\UrlRoutable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\Support\Responsable;
@@ -479,9 +478,7 @@ class Uri implements Htmlable, JsonSerializable, Responsable, Stringable
      */
     protected static function urlGenerator()
     {
-        return static::$urlGeneratorResolver !== null
-            ? call_user_func(static::$urlGeneratorResolver)
-            : Container::getInstance()->make('url');
+        return call_user_func(static::$urlGeneratorResolver ?? static fn () => app('url'));
     }
 
     /**
