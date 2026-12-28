@@ -175,9 +175,9 @@ trait FormatsMessages
                 '/^validation\.custom\./', '', $key
             );
 
-            $message = $this->getWildcardCustomMessages(Arr::dot(
-                (array) $this->translator->get('validation.custom')
-            ), $shortKey, $key);
+            $message = $this->getWildcardCustomMessages(
+                $this->getTranslatedLines('validation.custom'), $shortKey, $key
+            );
 
             if ($message !== $key) {
                 return $message;
@@ -198,7 +198,7 @@ trait FormatsMessages
     protected function getWildcardCustomMessages($messages, $search, $default)
     {
         foreach ($messages as $key => $message) {
-            if ($search === $key || (Str::contains($key, ['*']) && Str::is($key, $search))) {
+            if ($search === $key || (str_contains($key, '*') && Str::is($key, $search))) {
                 return $message;
             }
         }
@@ -345,11 +345,22 @@ trait FormatsMessages
      */
     protected function getAttributeFromTranslations($name)
     {
-        if (! is_array($attributes = $this->translator->get('validation.attributes'))) {
-            return null;
-        }
+        return $this->getAttributeFromLocalArray(
+            $name, $this->getTranslatedLines('validation.attributes')
+        );
+    }
 
-        return $this->getAttributeFromLocalArray($name, Arr::dot($attributes));
+    /**
+     * Get all of the translation lines of the given group as a flattened array.
+     *
+     * @param  string  $key
+     * @return array
+     */
+    protected function getTranslatedLines($key)
+    {
+        return $this->translatedLines[(string) $this->translator->getLocale()][$key] ??= Arr::dot(
+            is_array($lines = $this->translator->get($key)) ? $lines : []
+        );
     }
 
     /**

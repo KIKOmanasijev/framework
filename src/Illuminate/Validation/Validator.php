@@ -155,6 +155,13 @@ class Validator implements ValidatorContract
     protected $inArrayValueGroups = [];
 
     /**
+     * The flattened translation lines used to format the messages, by locale.
+     *
+     * @var array
+     */
+    protected $translatedLines = [];
+
+    /**
      * All of the registered "after" callbacks.
      *
      * @var array
@@ -495,7 +502,7 @@ class Validator implements ValidatorContract
     {
         $this->messages = new MessageBag;
 
-        [$this->distinctValues, $this->distinctValueGroups, $this->inArrayValueGroups, $this->failedRules] = [[], [], [], []];
+        [$this->distinctValues, $this->distinctValueGroups, $this->inArrayValueGroups, $this->translatedLines, $this->failedRules] = [[], [], [], [], []];
 
         // We'll spin through each rule, validating the attributes attached to that
         // rule. Any error messages will be added to the containers with each of

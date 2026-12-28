@@ -1194,6 +1194,44 @@ final class ValidationValidatorTest extends TestCase
         $this->assertSame('Custom message for image files.', $v->messages()->first('image'));
     }
 
+    public function testTranslatedLinesAreLoadedOncePerPass(): void
+    {
+        $translator = new class(new ArrayLoader, 'en') extends Translator
+        {
+            public array $calls = [];
+
+            public function get($key, array $replace = [], $locale = null, $fallback = true)
+            {
+                $this->calls[$key] = ($this->calls[$key] ?? 0) + 1;
+
+                return parent::get($key, $replace, $locale, $fallback);
+            }
+        };
+
+        $translator->addLines([
+            'validation.required' => 'The :attribute field is required.',
+            'validation.custom' => ['items.*.sku' => ['required' => 'Please add a SKU.']],
+            'validation.attributes' => ['items.*.name' => 'item name'],
+        ], 'en');
+
+        $v = new Validator($translator, ['items' => [[], []]], ['items.*.name' => 'required', 'items.*.sku' => 'required']);
+
+        $this->assertSame([
+            'items.0.name' => ['The item name field is required.'],
+            'items.1.name' => ['The item name field is required.'],
+            'items.0.sku' => ['Please add a SKU.'],
+            'items.1.sku' => ['Please add a SKU.'],
+        ], $v->messages()->toArray());
+
+        $this->assertSame(1, $translator->calls['validation.custom']);
+        $this->assertSame(1, $translator->calls['validation.attributes']);
+
+        $translator->addLines(['validation.attributes' => ['items.*.name' => 'product name']], 'en');
+
+        $this->assertFalse($v->passes());
+        $this->assertSame('The product name field is required.', $v->messages()->first('items.0.name'));
+    }
+
     public function testCustomValidationLinesAreRespectedWithAsterisks()
     {
         $trans = $this->getIlluminateArrayTranslator();
