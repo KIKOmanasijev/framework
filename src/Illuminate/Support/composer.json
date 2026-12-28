@@ -18,7 +18,7 @@
         "ext-ctype": "*",
         "ext-filter": "*",
         "ext-mbstring": "*",
-        "doctrine/inflector": "^2.0",
+        "doctrine/inflector": "^2.1",
         "illuminate/collections": "^13.0",
         "illuminate/conditionable": "^13.0",
         "illuminate/contracts": "^13.0",
