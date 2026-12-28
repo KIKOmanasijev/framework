@@ -4,6 +4,8 @@ namespace Illuminate\Tests\Database;
 
 use Illuminate\Container\Container;
 use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Concerns\HasDefaultAttributes;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Events\Dispatcher;
@@ -71,6 +73,7 @@ final class DatabaseEloquentHydrationTest extends TestCase
             [HydrationUserWithClone::class],
             [HydrationUserWithObject::class],
             [HydrationUserWithNewInstance::class],
+            [HydrationUserWithCachedAccessor::class],
         ];
     }
 
@@ -125,9 +128,39 @@ final class DatabaseEloquentHydrationTest extends TestCase
 
     public function testTheKeysOfTheRowsAreKept(): void
     {
-        $users = HydrationUser::query()->hydrate(['a' => ['id' => 1], 5 => ['id' => 2]]);
+        $users = HydrationUser::query()->hydrate(['a' => ['id' => 1], 5 => ['id' => 2], 3 => ['id' => 3]]);
 
-        $this->assertSame(['a', 5], $users->keys()->all());
+        $this->assertSame(['a', 5, 3], $users->keys()->all());
+    }
+
+    public function testValuesThatAreCachedWhileConstructingAModelAreNotShared(): void
+    {
+        $users = HydrationUserWithCachedAccessor::query()->get();
+
+        $this->assertSame(['TAYLOR', 'ABIGAIL', 'JEFFREY'], $users->pluck('upper_name')->all());
+
+        foreach (HydrationUserWithCachedDefault::query()->get() as $user) {
+            $user->options = 'changed';
+            $user->save();
+        }
+
+        $this->assertSame(['Taylor', 'Abigail', 'Jeffrey'], HydrationUser::query()->toBase()->pluck('name')->all());
+        $this->assertSame(['changed', 'changed', 'changed'], HydrationUser::query()->toBase()->pluck('options')->all());
+    }
+
+    public function testModelsThatDoNotCallTheParentConstructor(): void
+    {
+        $this->assertSame(
+            ['Taylor', 'Abigail', 'Jeffrey'], HydrationUserWithoutParentConstructor::query()->get()->pluck('name')->all()
+        );
+    }
+
+    public function testNoExtraModelIsDestructed(): void
+    {
+        HydrationUserWithDestructor::query()->get();
+
+        $this->assertSame(['Abigail', 'Jeffrey', 'Taylor'], collect(HydrationUserWithDestructor::$destructed)->filter()->sort()->values()->all());
+        $this->assertCount(5, HydrationUserWithDestructor::$destructed);
     }
 }
 
@@ -199,5 +232,58 @@ class HydrationUserWithNewInstance extends HydrationUser
         $model->created = true;
 
         return $model;
+    }
+}
+
+class HydrationUserWithCachedAccessor extends HydrationUser
+{
+    protected function casts(): array
+    {
+        return $this->upper_name === 'NOBODY' ? ['options' => 'string'] : [];
+    }
+
+    protected function upperName(): Attribute
+    {
+        return Attribute::get(fn () => strtoupper($this->attributes['name'] ?? ''))->shouldCache();
+    }
+}
+
+class HydrationUserWithCachedDefault extends Model
+{
+    use HasDefaultAttributes;
+
+    public $timestamps = false;
+
+    protected $table = 'users';
+
+    protected function defaults()
+    {
+        return ['options' => $this->name];
+    }
+
+    protected function name(): Attribute
+    {
+        return Attribute::make(get: fn ($value) => $value ?? 'none', set: fn ($value) => ['name' => $value])->shouldCache();
+    }
+}
+
+class HydrationUserWithoutParentConstructor extends Model
+{
+    protected $table = 'users';
+
+    public function __construct()
+    {
+    }
+}
+
+class HydrationUserWithDestructor extends Model
+{
+    public static $destructed = [];
+
+    protected $table = 'users';
+
+    public function __destruct()
+    {
+        self::$destructed[] = $this->attributes['name'] ?? null;
     }
 }

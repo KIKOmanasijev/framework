@@ -913,7 +913,10 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
             }
         });
 
-        $clones = self::hydratesByCloning($this);
+        // Values that were cached while constructing the model are merged into the attributes of each row.
+        $clones = self::hydratesByCloning($this) &&
+            $prototype->classCastCache === [] &&
+            $prototype->attributeCastCache === [];
 
         $firesEvent = $prototype->mayHaveRetrievedListeners();
 
@@ -960,7 +963,7 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
      */
     private function isConstructedByFramework()
     {
-        if (method_exists($this, '__clone')) {
+        if (method_exists($this, '__clone') || method_exists($this, '__destruct')) {
             return false;
         }
 
@@ -974,7 +977,7 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
             'getAttributes', 'initializeModelAttributes', 'initializeTraits', 'mergeAttributesFromAttributeCasts',
             'mergeAttributesFromCachedCasts', 'mergeAttributesFromClassCasts', 'mergeCasts', 'mergeDefaultAttributes',
             'newFromBuilder', 'newInstance', 'setConnection', 'setRawAttributes', 'setTable', 'syncOriginal',
-            ...static::$traitInitializers[static::class],
+            ...static::$traitInitializers[static::class] ?? [],
         ] as $name) {
             $method = new ReflectionMethod($this, $name);
 
