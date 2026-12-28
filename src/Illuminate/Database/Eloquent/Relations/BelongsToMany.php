@@ -18,14 +18,18 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use ReflectionMethod;
 use SortDirection;
+use UnitEnum;
 
 use function count;
+use function dirname;
 use function func_get_args;
 use function func_num_args;
 use function Illuminate\Support\enum_value;
 use function is_array;
 use function is_null;
+use function is_object;
 use function is_string;
 
 /**
@@ -1366,13 +1370,102 @@ class BelongsToMany extends Relation
         // To hydrate the pivot relationship, we will just gather the pivot attributes
         // and create a new Pivot model, which is basically a dynamic model that we
         // will set the attributes, table, and connections on it so it will work.
+        $prototype = $columns = null;
+        $dates = [];
+
         foreach ($models as $model) {
-            $pivot = $this->newExistingPivot($this->migratePivotAttributes($model));
+            $attributes = $this->migratePivotAttributes($model);
+
+            // Apart from their attributes, all of the pivots are the same, so we may clone the first one...
+            if ($prototype !== null && array_keys($attributes) === $columns) {
+                $pivot = $prototype->cloneWithRawAttributes(
+                    $this->using ? $attributes : $this->convertPivotDates($prototype, $attributes, $dates)
+                );
+            } else {
+                $pivot = $this->newExistingPivot($attributes);
+
+                if ($prototype === null && count($models) > 2 && $this->canClonePivot($pivot, $attributes)) {
+                    $prototype = clone $pivot;
+                    $columns = array_keys($attributes);
+                }
+            }
 
             $this->applyChaperonesToPivot($pivot, $this->parent, $model);
 
             $model->setRelation($this->accessor, $pivot);
         }
+    }
+
+    /**
+     * Determine if a pivot can be cloned instead of created for rows with the same columns.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model  $pivot
+     * @param  array  $attributes
+     * @return bool
+     */
+    private function canClonePivot(Model $pivot, array $attributes)
+    {
+        static $classes = [];
+
+        $classes[static::class][$this->related::class][$pivot::class] ??= Model::hydratesByCloning($pivot) && array_all([
+            [$this, 'newExistingPivot'], [$this, 'newPivot'], [$this->related, 'newPivot'], [$pivot, 'forceFill'],
+            [$pivot, 'fromAttributes'], [$pivot, 'fromRawAttributes'], [$pivot, 'getConnectionName'], [$pivot, 'getCreatedAtColumn'],
+            [$pivot, 'getRawOriginal'], [$pivot, 'hasTimestampAttributes'], [$pivot, 'setPivotKeys'], [$pivot, 'setRelatedModel'],
+            ...($pivot instanceof MorphPivot ? [[$pivot, 'setMorphType'], [$pivot, 'setMorphClass']] : []),
+        ], fn ($method) => str_starts_with((new ReflectionMethod(...$method))->getFileName(), dirname(__DIR__).DIRECTORY_SEPARATOR));
+
+        if (! $classes[static::class][$this->related::class][$pivot::class] ||
+            (! $this->using && $pivot::class !== Pivot::class && $pivot::class !== MorphPivot::class)) {
+            return false;
+        }
+
+        // A key like "options->theme" is stored inside of another attribute...
+        if (! array_all(array_keys($attributes), fn ($column) => is_string($column) && ! str_contains($column, '->'))) {
+            return false;
+        }
+
+        // Accessors that were cached while constructing the pivot may have replaced some of the values...
+        if ($this->using && array_replace($pivot->getAttributes(), $attributes) !== $pivot->getAttributes()) {
+            return false;
+        }
+
+        $state = (array) $pivot;
+        $sharesObjects = false;
+
+        array_walk_recursive($state, function ($value) use (&$sharesObjects): void {
+            if (is_object($value) && $value !== $this->parent && $value !== $this->related && ! $value instanceof UnitEnum) {
+                $sharesObjects = true;
+            }
+        });
+
+        return ! $sharesObjects;
+    }
+
+    /**
+     * Convert the timestamps among the given pivot attributes to the format in which they are stored.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model  $pivot
+     * @param  array  $attributes
+     * @param  array<string, string>  $dates
+     * @return array
+     */
+    private function convertPivotDates(Model $pivot, array $attributes, array &$dates)
+    {
+        if (! $pivot->usesTimestamps()) {
+            return $attributes;
+        }
+
+        foreach ([$pivot::CREATED_AT, $pivot::UPDATED_AT] as $column) {
+            $value = $attributes[$column] ?? null;
+
+            if ($value !== null) {
+                $attributes[$column] = is_string($value)
+                    ? $dates[$value] ??= $pivot->fromDateTime($value)
+                    : $pivot->fromDateTime($value);
+            }
+        }
+
+        return $attributes;
     }
 
     /**

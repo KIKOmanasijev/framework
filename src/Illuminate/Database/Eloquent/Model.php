@@ -944,6 +944,23 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
     }
 
     /**
+     * Clone the model and replace the values of its attributes with the given raw values.
+     *
+     * @internal
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return static
+     */
+    public function cloneWithRawAttributes(array $attributes)
+    {
+        $model = clone $this;
+
+        $model->attributes = $model->original = array_replace($this->attributes, $attributes);
+
+        return $model;
+    }
+
+    /**
      * Determine if the models for the rows of a query may be cloned instead of constructed.
      *
      * @internal
