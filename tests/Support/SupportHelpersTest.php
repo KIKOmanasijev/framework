@@ -1323,6 +1323,15 @@ final class SupportHelpersTest extends TestCase
         $this->assertSame('', env('foo'));
     }
 
+    public function testEnvNullIsNotReplacedByTheDefault(): void
+    {
+        $_SERVER['foo'] = '(null)';
+
+        $this->assertNull(env('foo', 'default'));
+        $this->assertNull(Env::getOrFail('foo'));
+        $this->assertSame('default', env('missing', fn () => 'default'));
+    }
+
     public function testEnvNull(): void
     {
         $_SERVER['foo'] = 'null';

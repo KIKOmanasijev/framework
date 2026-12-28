@@ -107,7 +107,9 @@ class Env
      */
     public static function get($key, $default = null)
     {
-        return self::getOption($key)->getOrCall(fn () => value($default));
+        $value = static::getRepository()->get($key);
+
+        return is_null($value) ? value($default) : static::castValue($value);
     }
 
     /**
@@ -246,28 +248,37 @@ class Env
     protected static function getOption($key)
     {
         return Option::fromValue(static::getRepository()->get($key))
-            ->map(function ($value) {
-                switch (strtolower($value)) {
-                    case 'true':
-                    case '(true)':
-                        return true;
-                    case 'false':
-                    case '(false)':
-                        return false;
-                    case 'empty':
-                    case '(empty)':
-                        return '';
-                    case 'null':
-                    case '(null)':
-                        return;
-                }
+            ->map(static::castValue(...));
+    }
 
-                if (preg_match('/\A([\'"])(.*)\1\z/', $value, $matches)) {
-                    return $matches[2];
-                }
+    /**
+     * Convert the raw environment string to its native value.
+     *
+     * @param  string  $value
+     * @return mixed
+     */
+    protected static function castValue($value)
+    {
+        switch (strtolower($value)) {
+            case 'true':
+            case '(true)':
+                return true;
+            case 'false':
+            case '(false)':
+                return false;
+            case 'empty':
+            case '(empty)':
+                return '';
+            case 'null':
+            case '(null)':
+                return;
+        }
 
-                return $value;
-            });
+        if (preg_match('/\A([\'"])(.*)\1\z/', $value, $matches)) {
+            return $matches[2];
+        }
+
+        return $value;
     }
 
     /**
