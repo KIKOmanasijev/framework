@@ -583,7 +583,7 @@ class Str
             }
 
             // Without any wildcards, only the exact match that we ruled out would do.
-            if (! $ignoreCase && ! str_contains($pattern, '*')) {
+            if (! $ignoreCase && ! str_contains($pattern, '*') && mb_check_encoding($pattern, 'UTF-8')) {
                 continue;
             }
 
