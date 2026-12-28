@@ -54,6 +54,70 @@ final class DatabaseSessionHandlerTest extends DatabaseTestCase
         $this->assertEquals(['come' => 'alive'], json_decode($handler->read('valid_session_id_2425'), true));
     }
 
+    public function test_new_session_is_only_looked_up_once(): void
+    {
+        $connection = $this->app['db']->connection();
+        $handler = new DatabaseSessionHandler($connection, 'sessions', 1);
+
+        $connection->enableQueryLog();
+
+        $this->assertSame('', $handler->read('new_session_id'));
+        $this->assertTrue($handler->write('new_session_id', 'data'));
+
+        $this->assertSame(['select', 'insert'], $this->executedStatements($connection));
+        $this->assertSame('data', $handler->read('new_session_id'));
+    }
+
+    public function test_new_session_is_looked_up_again_within_a_transaction(): void
+    {
+        $connection = $this->app['db']->connection();
+        $handler = new DatabaseSessionHandler($connection, 'sessions', 1);
+        $handler->read('new_session_id');
+
+        $connection->enableQueryLog();
+        $connection->transaction(fn () => $handler->write('new_session_id', 'data'));
+
+        $this->assertSame(['select', 'insert'], $this->executedStatements($connection));
+    }
+
+    public function test_session_with_another_id_is_looked_up_before_writing(): void
+    {
+        $connection = $this->app['db']->connection();
+        $handler = new DatabaseSessionHandler($connection, 'sessions', 1);
+
+        $handler->write('existing_id', 'old');
+        $handler->setExists(false);
+        $this->assertSame('', $handler->read('missing_id'));
+
+        $connection->enableQueryLog();
+        $handler->write('existing_id', 'new');
+
+        $this->assertSame(['select', 'update'], $this->executedStatements($connection));
+        $this->assertSame(1, $connection->table('sessions')->count());
+        $this->assertSame('new', $handler->read('existing_id'));
+    }
+
+    public function test_session_created_by_another_request_after_the_lookup_is_updated(): void
+    {
+        $connection = $this->app['db']->connection();
+        $first = new DatabaseSessionHandler($connection, 'sessions', 1);
+        $second = new DatabaseSessionHandler($connection, 'sessions', 1);
+
+        $first->read('shared_id');
+        $second->read('shared_id');
+
+        $this->assertTrue($first->write('shared_id', 'first'));
+        $this->assertTrue($second->write('shared_id', 'second'));
+
+        $this->assertSame(1, $connection->table('sessions')->count());
+        $this->assertSame('second', $first->read('shared_id'));
+    }
+
+    private function executedStatements($connection): array
+    {
+        return array_map(fn ($query) => strtok($query['query'], ' '), $connection->getQueryLog());
+    }
+
     public function test_garbage_collector(): void
     {
         $connection = $this->app['db']->connection();

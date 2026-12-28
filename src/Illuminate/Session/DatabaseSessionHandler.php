@@ -54,6 +54,13 @@ class DatabaseSessionHandler implements ExistenceAwareInterface, SessionHandlerI
     protected $exists;
 
     /**
+     * The ID of the session that was just found not to exist.
+     *
+     * @var string|null
+     */
+    protected $missingSessionId;
+
+    /**
      * Create a new database session handler instance.
      *
      * @param  string  $table
@@ -104,6 +111,8 @@ class DatabaseSessionHandler implements ExistenceAwareInterface, SessionHandlerI
      */
     public function read($sessionId): string|false
     {
+        $this->missingSessionId = null;
+
         $session = (object) $this->getQuery()->find($sessionId);
 
         if ($this->expired($session)) {
@@ -117,6 +126,8 @@ class DatabaseSessionHandler implements ExistenceAwareInterface, SessionHandlerI
 
             return base64_decode($session->payload);
         }
+
+        $this->missingSessionId = $sessionId;
 
         return '';
     }
@@ -140,9 +151,14 @@ class DatabaseSessionHandler implements ExistenceAwareInterface, SessionHandlerI
     {
         $payload = $this->getDefaultPayload($data);
 
-        if (! $this->exists) {
+        // We don't need to look for a session again that was not found at the start of the request.
+        // Within a transaction we do, since another request may have created it by now and a
+        // duplicate insert could abort the transaction before we may update the session.
+        if (! $this->exists && ($this->missingSessionId !== $sessionId || $this->connection->transactionLevel() > 0)) {
             $this->read($sessionId);
         }
+
+        $this->missingSessionId = null;
 
         if ($this->exists) {
             $this->performUpdate($sessionId, $payload);
