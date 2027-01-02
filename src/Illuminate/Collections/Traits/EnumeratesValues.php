@@ -12,6 +12,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Enumerable;
 use Illuminate\Support\HigherOrderCollectionProxy;
+use Illuminate\Support\LazyCollection;
 use JsonSerializable;
 use UnexpectedValueException;
 use UnitEnum;
@@ -711,9 +712,9 @@ trait EnumeratesValues
      */
     public function whereIn($key, $values, $strict = false)
     {
-        $values = $this->getArrayableItems($values);
+        $contains = $this->containedIn($this->getArrayableItems($values), $strict);
 
-        return $this->filter(fn ($item) => in_array(data_get($item, $key), $values, $strict));
+        return $this->filter(fn ($item) => $contains(data_get($item, $key)));
     }
 
     /**
@@ -768,9 +769,9 @@ trait EnumeratesValues
      */
     public function whereNotIn($key, $values, $strict = false)
     {
-        $values = $this->getArrayableItems($values);
+        $contains = $this->containedIn($this->getArrayableItems($values), $strict);
 
-        return $this->reject(fn ($item) => in_array(data_get($item, $key), $values, $strict));
+        return $this->reject(fn ($item) => $contains(data_get($item, $key)));
     }
 
     /**
@@ -1224,6 +1225,42 @@ trait EnumeratesValues
         }
 
         return fn ($item) => data_get($item, $value);
+    }
+
+    /**
+     * Make a function to check if a value is one of the given values.
+     *
+     * @param  array  $values
+     * @param  bool  $strict
+     * @return \Closure(mixed): bool
+     */
+    protected function containedIn($values, $strict)
+    {
+        // Making a lookup only pays off when there are a lot of items and a lot of values...
+        if ($this instanceof LazyCollection || min(count($this), count($values)) < 100) {
+            return fn ($value) => in_array($value, $values, $strict);
+        }
+
+        // Integers and strings that do not look like another number, such as "1.0", are
+        // only equal to themselves, so we can look them up instead of searching them.
+        $plain = fn ($value) => is_int($value) ||
+            (is_string($value) && (! is_numeric($value) || (string) (int) $value === $value));
+
+        $type = fn ($value) => $strict ? gettype($value) : 0;
+
+        [$lookup, $others] = [[], []];
+
+        foreach ($values as $value) {
+            if ($plain($value)) {
+                $lookup[$type($value)][$value] = true;
+            } else {
+                $others[] = $value;
+            }
+        }
+
+        return fn ($value) => $plain($value)
+            ? isset($lookup[$type($value)][$value]) || in_array($value, $others, $strict)
+            : in_array($value, $values, $strict);
     }
 
     /**

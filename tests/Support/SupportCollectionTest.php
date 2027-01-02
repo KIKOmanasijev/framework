@@ -1307,6 +1307,29 @@ final class SupportCollectionTest extends TestCase
     }
 
     #[DataProvider('collectionClassProvider')]
+    public function testWhereInComparesLongListsLikeShortLists($collection)
+    {
+        $values = [0, 5, '0', '5', '05', '5.0', ' 5', '5e0', 'a', 'A', '', null, true, false, 5.0, 0.5, '0.5', [], [1], TestBackedEnum::A];
+
+        $padding = array_map(fn ($i) => "padding-{$i}", range(1, 100));
+
+        $values = array_merge(...array_fill(0, 5, $values));
+
+        $c = new $collection(array_map(fn ($value) => ['v' => $value], $values));
+
+        foreach (array_slice($values, 0, 20) as $value) {
+            $search = [...$padding, $value];
+
+            foreach ([false, true] as $strict) {
+                $in = array_filter($values, fn ($item) => in_array($item, $search, $strict));
+
+                $this->assertSame(array_keys($in), $c->whereIn('v', $search, $strict)->keys()->all());
+                $this->assertSame(array_keys(array_diff_key($values, $in)), $c->whereNotIn('v', $search, $strict)->keys()->all());
+            }
+        }
+    }
+
+    #[DataProvider('collectionClassProvider')]
     public function testValues($collection)
     {
         $c = new $collection([['id' => 1, 'name' => 'Hello'], ['id' => 2, 'name' => 'World']]);
